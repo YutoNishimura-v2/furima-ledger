@@ -1,0 +1,145 @@
+import XCTest
+
+final class ScreenshotTests: XCTestCase {
+    private struct Catalog: Decodable {
+        struct Group: Decodable {
+            struct Offer: Decodable {
+                let productID: String
+                let displayPrice: String
+                let introductoryOffer: Intro?
+            }
+            let subscriptions: [Offer]
+        }
+        struct Intro: Decodable {
+            let paymentMode: String
+            let subscriptionPeriod: String
+            let numberOfPeriods: Int
+        }
+        let subscriptionGroups: [Group]
+    }
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testLight() throws {
+        try captureScreens(theme: "light")
+    }
+
+    @MainActor
+    func testDark() throws {
+        try captureScreens(theme: "dark")
+    }
+
+    @MainActor
+    func testFirstSale() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--screenshot-demo", "--empty-ledger", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        let started = ProcessInfo.processInfo.systemUptime
+        app.launch()
+        tap(app.buttons["売れた"])
+        let name = app.textFields["商品名"]
+        let expectsNamedSale = name.exists
+        if expectsNamedSale {
+            tap(name)
+            name.typeText("本")
+        }
+        let price = app.textFields["売価（円）"]
+        tap(price)
+        price.typeText("300")
+        let fee = app.textFields["実際の手数料（円）"]
+        if fee.exists {
+            tap(fee)
+            fee.typeText("30")
+        }
+        tap(app.navigationBars["売却を記録"].buttons["完了"])
+        let expectedLabel = expectsNamedSale ? "本、売却済み" : "商品名なし、売却済み"
+        let sale = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", expectedLabel)).firstMatch
+        XCTAssertTrue(sale.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime - started, 20)
+    }
+
+    @MainActor
+    private func captureScreens(theme: String) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        if theme == "dark" { app.launchArguments.append("--screenshot-dark") }
+        app.launch()
+
+        let add = app.buttons["add-item"]
+        tap(add)
+        let entry = app.navigationBars["商品を追加"]
+        capture("item-entry", theme: theme, when: entry)
+        tap(entry.buttons["閉じる"])
+        capture("home", theme: theme, when: add)
+
+        tap(app.buttons["帆布トートの売却を記録"])
+        let actualFee = app.textFields["実際の手数料（円）"]
+        if actualFee.exists {
+            tap(actualFee)
+            actualFee.typeText("240")
+        }
+        let shipping = app.textFields["sale-shipping"]
+        tap(shipping)
+        shipping.typeText("200")
+        let preview = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,460")).firstMatch
+        capture("mark-as-sold", theme: theme, when: preview)
+        tap(app.navigationBars["売却を記録"].buttons["完了"])
+
+        tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
+        let aging = app.switches["inventory-aging-filter"]
+        tap(aging.switches.firstMatch.exists ? aging.switches.firstMatch : aging)
+        XCTAssertTrue(app.staticTexts["登録から30日を超えた商品"].waitForExistence(timeout: 8))
+        let oldest = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "85日")).firstMatch
+        capture("inventory-aging", theme: theme, when: oldest)
+        tap(app.navigationBars["在庫の確認"].buttons.firstMatch)
+
+        tap(app.descendants(matching: .any)["year-link"].firstMatch)
+        capture("yearly-chart", theme: theme, when: app.descendants(matching: .any)["year-profit-chart"].firstMatch)
+        app.terminate()
+
+        // The Pro pass uses the real report. A clean free demo pass exercises the actual paywall.
+        app.launchArguments.append("--screenshot-paywall")
+        app.launchEnvironment = try catalogEnvironment()
+        app.launch()
+        tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
+        tap(app.buttons["inventory-plan"])
+        let renewal = app.staticTexts["paywall-renewal-terms"]
+        XCTAssertTrue(renewal.waitForExistence(timeout: 8))
+        XCTAssertTrue(renewal.label.contains("仮の値"))
+        capture("paywall", theme: theme, when: renewal)
+    }
+
+    @MainActor
+    private func tap(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing control: \(element)")
+        element.tap()
+    }
+
+    @MainActor
+    private func capture(_ name: String, theme: String, when element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing screenshot content: \(element)")
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "\(theme)-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func catalogEnvironment() throws -> [String: String] {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Subscriptions", withExtension: "storekit"))
+        let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
+        var environment: [String: String] = [:]
+        for offer in catalog.subscriptionGroups.flatMap(\.subscriptions) {
+            environment[offer.productID] = offer.displayPrice
+            if offer.productID == "app.furimaledger.pro.yearly",
+               let intro = offer.introductoryOffer, intro.paymentMode == "free",
+               intro.numberOfPeriods == 1, ["P2W", "P14D"].contains(intro.subscriptionPeriod) {
+                environment["FURIMA_DEMO_YEARLY_TRIAL"] = "1"
+            }
+        }
+        XCTAssertEqual(environment.keys.filter { $0.hasPrefix("app.furimaledger.pro.") }.count, 2)
+        return environment
+    }
+}

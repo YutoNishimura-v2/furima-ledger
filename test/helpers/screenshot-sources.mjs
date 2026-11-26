@@ -1,0 +1,23 @@
+import { readdirSync, readFileSync } from 'node:fs';
+
+const sources = new URL('../../Sources/', import.meta.url);
+
+export function readScreenshotSources() {
+  return {
+    domain: readFileSync(new URL('../../Sources/LedgerDomain/Ledger.swift', import.meta.url), 'utf8'),
+    demo: readFileSync(new URL('../../Sources/FurimaLedger/ScreenshotDemo.swift', import.meta.url), 'utf8'),
+  };
+}
+
+export function readLedgerSwiftSources() {
+  return Object.fromEntries(readdirSync(sources, { recursive: true })
+    .filter((entry) => entry.endsWith('.swift'))
+    .map((entry) => {
+      const path = entry.replaceAll('\\', '/');
+      return [path, readFileSync(new URL(path, sources), 'utf8')];
+    }));
+}
+
+export function readBenchmarkDoc() {
+  return readFileSync(new URL('../../docs/benchmark.md', import.meta.url), 'utf8');
+}

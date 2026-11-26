@@ -1,0 +1,68 @@
+{
+  "identifier": "FURIMA-PRO-LOCAL",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "ja_JP",
+    "_storefront": "JPN",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "9FF2A853-7C04-4E0C-9494-F650291E4E04",
+      "localizations": [],
+      "name": "フリマ台帳 プロ",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "480",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "C78519FA-6A33-4772-B271-DB04135E2175",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "商品登録の上限なし（月額・仮の値）",
+              "displayName": "プロ月額",
+              "locale": "ja"
+            }
+          ],
+          "productID": "app.furimaledger.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "プロ月額（仮の値）",
+          "subscriptionGroupID": "9FF2A853-7C04-4E0C-9494-F650291E4E04",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4800",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "67A087D6-FB6A-4E84-83E5-D0D9C13D36DA",
+          "introductoryOffer": {
+            "internalID": "CB9393AE-D628-431B-8AB9-9CCDD287027C",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P2W"
+          },
+          "localizations": [
+            {
+              "description": "対象者は最初の14日間無料（年額・仮の値）",
+              "displayName": "プロ年額",
+              "locale": "ja"
+            }
+          ],
+          "productID": "app.furimaledger.pro.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "プロ年額（仮の値）",
+          "subscriptionGroupID": "9FF2A853-7C04-4E0C-9494-F650291E4E04",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": { "major": 3, "minor": 0 }
+}

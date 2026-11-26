@@ -1,0 +1,599 @@
+import LedgerDomain
+import Photos
+import PhotosUI
+import SwiftData
+import SwiftUI
+import UIKit
+
+@MainActor
+struct ItemEditor: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var photoAccess = PHAuthorizationStatus.notDetermined
+    @Environment(SubscriptionStore.self) private var subscriptions
+    @AppStorage(Defaults.storageKey) private var defaultsData = Data()
+    @State private var name: String
+    @State private var purchase: String
+    @State private var listing: String
+    @State private var marketplaceKey: String
+    @State private var status: ItemStatus
+    @State private var photoData: Data?
+    @State private var photoSelection: PhotosPickerItem?
+    @State private var photoNotice: String?
+    @State private var showingPaywall = false
+    @State private var draftForSale: Item?
+    @State private var notice: String?
+    private let item: Item?
+    private let onDone: () -> Void
+
+    init(item: Item? = nil, onDone: @escaping () -> Void) {
+        self.item = item
+        self.onDone = onDone
+        _name = State(initialValue: item?.name ?? "")
+        _purchase = State(initialValue: item.map { String($0.purchaseCost) } ?? "")
+        _listing = State(initialValue: item.map { String($0.listingPrice) } ?? "")
+        _marketplaceKey = State(initialValue: item?.marketplaceKey ?? Marketplace.mercari.rawValue)
+        _status = State(initialValue: item?.status ?? .inStock)
+        _photoData = State(initialValue: item?.photoData)
+    }
+
+    var body: some View {
+        Form {
+            TextField("商品名", text: $name)
+            YenField(title: "仕入れ値（円）", value: $purchase)
+            YenField(title: "出品価格（円）", value: $listing)
+            Picker("販売先", selection: $marketplaceKey) {
+                ForEach(Marketplace.allCases) { Text($0.title).tag($0.rawValue) }
+                let defaults = Defaults(data: defaultsData)
+                if subscriptions.plan.allowsProFeatures {
+                    ForEach(defaults.customMarketplaces ?? []) { Text($0.name).tag($0.id) }
+                }
+                if Marketplace(rawValue: marketplaceKey) == nil,
+                   !subscriptions.plan.allowsProFeatures || defaults.customMarketplace(for: marketplaceKey) == nil {
+                    Text(defaults.marketplaceTitle(for: marketplaceKey)).tag(marketplaceKey)
+                }
+            }
+            Picker("状態", selection: $status) {
+                ForEach([ItemStatus.inStock, .listed, .sold], id: \.self) { Text($0.title).tag($0) }
+            }
+            Section("商品写真（任意）") {
+                ItemThumbnail(data: photoData)
+                PhotosPicker(selection: $photoSelection, matching: .images) {
+                    Label(photoData == nil ? "写真を選ぶ" : "写真を変更", systemImage: "photo")
+                }
+                if photoSelection != nil {
+                    ProgressView("写真を読み込み中")
+                } else if photoData != nil {
+                    Button("写真を外す", role: .destructive) {
+                        photoData = nil
+                        photoNotice = nil
+                    }
+                }
+                if photoAccess == .denied || photoAccess == .restricted {
+                    Text("写真の使用が許可されていません。写真を選ぶか、写真なしで保存してください。")
+                } else if photoAccess == .limited {
+                    Text("写真へのアクセスは限定されています。写真を選ぶか、設定で許可する写真を変更してください。")
+                }
+                if let photoNotice { Text(photoNotice).foregroundStyle(.red) }
+            }
+            if let notice {
+                Text(notice).foregroundStyle(.red)
+            }
+        }
+        .navigationTitle(item == nil ? "商品を追加" : "商品を編集")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("閉じる", action: onDone) }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(status == .sold ? "売却へ" : "保存", action: submit)
+                    .disabled(photoSelection != nil)
+            }
+        }
+        .navigationDestination(item: $draftForSale) { draft in
+            SaleEditor(item: draft, existingItem: item, onDone: onDone)
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { photoAccess = PHPhotoLibrary.authorizationStatus(for: .readWrite) }
+        }
+        .task(id: photoSelection) {
+            guard let selection = photoSelection else { return }
+            await loadPhoto(selection)
+        }
+        .sheet(isPresented: $showingPaywall) {
+            PaywallView(fromItemLimit: true)
+        }
+    }
+
+    private func loadPhoto(_ selection: PhotosPickerItem) async {
+        photoNotice = nil
+        let photo = try? await selection.loadTransferable(type: ItemPhoto.self)
+        guard !Task.isCancelled, photoSelection == selection else { return }
+        if let photo {
+            photoData = photo.data
+        } else {
+            photoNotice = "写真を読み込めませんでした。もう一度選んでください。"
+        }
+        photoSelection = nil
+    }
+
+    private func submit() {
+        guard Marketplace(rawValue: marketplaceKey) != nil || marketplaceKey == item?.marketplaceKey ||
+                subscriptions.plan.allowsProFeatures else {
+            notice = "販売先を選び直してください。"
+            return
+        }
+        guard let name = Ledger.itemName(name), let purchase = Ledger.yen(purchase),
+              let listing = Ledger.yen(listing) else {
+            notice = "商品名と、円単位の仕入れ値・出品価格を入力してください。"
+            return
+        }
+        if item == nil, status != .sold {
+            let stock = ItemStatus.inStock.rawValue
+            let listed = ItemStatus.listed.rawValue
+            let active = FetchDescriptor<Item>(predicate: #Predicate { $0.statusKey == stock || $0.statusKey == listed })
+            guard let activeCount = try? context.fetchCount(active) else {
+                notice = saveError
+                return
+            }
+            guard subscriptions.plan.allowsActiveItem(activeCount: activeCount) else {
+                showingPaywall = true
+                return
+            }
+        }
+        let draft = Item(name: name, purchaseCost: purchase, listingPrice: listing,
+                         marketplaceKey: marketplaceKey, status: status)
+        draft.photoData = photoData
+        if status == .sold {
+            // Carry unsaved edits into the sale screen so Back leaves the ledger intact.
+            draftForSale = draft
+            return
+        }
+        if let item {
+            item.name = name
+            item.purchaseCost = purchase
+            item.listingPrice = listing
+            item.marketplaceKey = marketplaceKey
+            item.statusKey = status.rawValue
+            item.photoData = photoData
+        } else {
+            context.insert(draft)
+        }
+        if saveLedger(context) { onDone() } else { notice = saveError }
+    }
+}
+
+@MainActor
+struct SaleEditor: View {
+    @Environment(SubscriptionStore.self) private var subscriptions
+    @Environment(\.modelContext) private var context
+    @AppStorage(Defaults.storageKey) private var defaultsData = Data()
+    @State private var name = ""
+    @State private var marketplaceKey: String
+    @State private var price: String
+    @State private var method: ShippingMethod
+    @State private var feeRate: String
+    @State private var actualFee: String
+    @State private var shipping: String
+    @State private var packing: String
+    @State private var purchase = ""
+    @State private var notice: String?
+    @State private var date: Date
+    @State private var showingReversal = false
+    @State private var savedForNext = false
+    @State private var lastShipping: (market: String, amount: Int)?
+    @State private var shippingLookupFailed = false
+    private let item: Item?
+    private let existingItem: Item?
+    private let original: Sale?
+    private let onDone: () -> Void
+
+    init(item: Item? = nil, existingItem: Item? = nil, onDone: @escaping () -> Void) {
+        self.item = item
+        self.existingItem = existingItem
+        self.onDone = onDone
+        let sale = item?.sale
+        original = sale
+        _name = State(initialValue: sale == nil ? "" : item?.name ?? "")
+        _marketplaceKey = State(initialValue: item?.marketplaceKey ?? Marketplace.mercari.rawValue)
+        _price = State(initialValue: sale.map { String($0.price) } ?? item.flatMap {
+            $0.listingPrice > 0 ? String($0.listingPrice) : nil
+        } ?? "")
+        _method = State(initialValue: item?.shippingMethod ?? .none)
+        _feeRate = State(initialValue: sale?.feeRate.map(Ledger.rateText) ?? "")
+        _actualFee = State(initialValue: sale?.actualFee.map { String($0) } ?? "")
+        _shipping = State(initialValue: sale.map { String($0.shipping) } ?? "")
+        _packing = State(initialValue: sale.flatMap { $0.packing > 0 ? String($0.packing) : nil } ?? "")
+        _date = State(initialValue: sale?.date ?? .now)
+    }
+
+    private var defaults: Defaults { Defaults(data: defaultsData) }
+    private var customMarketplace: CustomMarketplace? { defaults.customMarketplace(for: marketplaceKey) }
+    private var rule: FeeRule? { defaults.feeRule(for: marketplaceKey, on: date) }
+    private var minimumPrice: Int {
+        original.map { min($0.price, Ledger.minimumSaleYen) } ?? Ledger.minimumSaleYen
+    }
+
+    private var presetCost: Int {
+        customMarketplace?.costs[method.rawValue] ?? defaults.cost(for: method)
+    }
+
+    private var presetLabel: String {
+        if customMarketplace?.costs[method.rawValue] != nil || defaults.costs[method.rawValue] != nil {
+            return "設定値"
+        }
+        return method == .none ? "送料なし" : "仮の値"
+    }
+
+    private var appliedRate: Int? {
+        if original != nil { return Ledger.rate(feeRate) }
+        return rule?.rate
+    }
+
+    private var rounding: FeeRounding {
+        original?.rounding ?? rule?.rounding ?? .unconfirmed
+    }
+
+    private var requiresActualFee: Bool {
+        guard let appliedRate else { return true }
+        if rounding == .actualOnly { return true }
+        guard let price = Ledger.yen(price, minimum: minimumPrice) else { return false }
+        return rounding.fee(for: price, rate: appliedRate) == nil
+    }
+
+    private var feeConfirmation: String {
+        appliedRate == nil ? "手数料率は要確認" : rounding.title
+    }
+
+    private var nameInDetails: Bool { item == nil && requiresActualFee }
+
+    private var shippingField: some View {
+        YenField(title: "送料（円）", value: $shipping)
+            .accessibilityIdentifier("sale-shipping")
+    }
+
+    private var recentShipping: Int? {
+        guard let lastShipping, lastShipping.market == marketplaceKey else { return nil }
+        return lastShipping.amount
+    }
+
+    private func loadRecentShipping() {
+        guard original == nil else { return }
+        let market = marketplaceKey
+        let sold = ItemStatus.sold.rawValue
+        var request = FetchDescriptor<Item>(
+            predicate: #Predicate { item in
+                item.marketplaceKey == market && item.statusKey == sold &&
+                    (item.isSample == nil || item.isSample == false) && item.shippingWasEntered == true
+            },
+            sortBy: [SortDescriptor(\.soldAt, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        request.fetchLimit = 1
+        do {
+            let amount = try context.fetch(request).first?.shippingCost
+            lastShipping = amount.map { (market: market, amount: $0) }
+            shippingLookupFailed = false
+        } catch {
+            lastShipping = nil
+            shippingLookupFailed = true
+        }
+    }
+
+    private var sale: Sale? {
+        guard let price = Ledger.yen(price, minimum: minimumPrice),
+              shipping.isEmpty || Ledger.yen(shipping) != nil,
+              packing.isEmpty || Ledger.yen(packing) != nil,
+              actualFee.isEmpty || Ledger.yen(actualFee) != nil,
+              original == nil || feeRate.isEmpty || Ledger.rate(feeRate) != nil,
+              item != nil || purchase.isEmpty || Ledger.yen(purchase) != nil else { return nil }
+        let effectiveFrom = if let original {
+            original.feeRate == appliedRate ? original.effectiveFrom : nil
+        } else {
+            rule?.effectiveFrom
+        }
+        return Sale(date: date, price: price, feeRate: appliedRate, method: method,
+                    presetCost: presetCost, manualCost: Ledger.yen(shipping),
+                    cost: item?.purchaseCost ?? Ledger.yen(purchase) ?? 0,
+                    packing: Ledger.yen(packing) ?? 0,
+                    rounding: rounding, effectiveFrom: effectiveFrom,
+                    actualFee: Ledger.yen(actualFee), restoring: original != nil)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if item == nil && !nameInDetails { TextField("商品名", text: $name) }
+                YenField(title: "売価（円）", value: $price)
+                shippingField
+                if requiresActualFee {
+                    YenField(title: "実際の手数料（円）", value: $actualFee)
+                    Text("\(feeConfirmation)。無料の場合は0円、その他は取引画面の金額を入力してください。")
+                        .font(.footnote)
+                }
+            } footer: {
+                if shipping.isEmpty {
+                    Text("送料が空欄の場合は\(yenText(presetCost))（\(presetLabel)）で計算します。")
+                }
+            }
+            if original == nil, shipping.isEmpty, let recentShipping {
+                Button("前回の送料 \(yenText(recentShipping))を使う") {
+                    shipping = String(recentShipping)
+                }
+                .frame(minHeight: 44)
+            }
+            if shippingLookupFailed {
+                Text("前回の送料を読み込めません。送料を直接入力してください。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            DisclosureGroup("\(defaults.marketplaceTitle(for: marketplaceKey))・日付・費用") {
+                if item == nil {
+                    if nameInDetails { TextField("商品名（任意）", text: $name) }
+                    Picker("販売先", selection: $marketplaceKey) {
+                        ForEach(Marketplace.allCases) { Text($0.title).tag($0.rawValue) }
+                        if subscriptions.plan.allowsProFeatures {
+                            ForEach(defaults.customMarketplaces ?? []) { Text($0.name).tag($0.id) }
+                        }
+                    }
+                    YenField(title: "仕入れ値（円）", value: $purchase)
+                } else if original != nil {
+                    TextField("商品名", text: $name)
+                }
+                DatePicker("売却日", selection: $date, in: ...Date.now, displayedComponents: .date)
+                    .environment(\.timeZone, Ledger.calendar.timeZone)
+                Picker("配送方法", selection: $method) {
+                    ForEach(ShippingMethod.allCases) { option in
+                        let cost = customMarketplace?.costs[option.rawValue] ?? defaults.cost(for: option)
+                        let isSample = option != .none && customMarketplace?.costs[option.rawValue] == nil
+                            && defaults.costs[option.rawValue] == nil
+                        Text("\(option.title)・\(yenText(cost))\(isSample ? "（仮の値）" : "")").tag(option)
+                    }
+                }
+                if original != nil {
+                    NumberField(title: "この商品の手数料率（%）", value: $feeRate, keyboard: .decimalPad)
+                }
+                if !requiresActualFee {
+                    YenField(title: "実際の手数料（任意）", value: $actualFee)
+                }
+                YenField(title: "梱包費（任意・円）", value: $packing)
+            }
+            if let sale {
+                DisclosureGroup {
+                    Text(feeDescription(sale)).font(.footnote)
+                    LabeledContent("手数料", value: yenText(sale.fee))
+                    LabeledContent("送料", value: "\(yenText(sale.shipping))\(shipping.isEmpty ? "（\(presetLabel)）" : "")")
+                    LabeledContent("仕入れ値", value: yenText(sale.cost))
+                    LabeledContent("梱包費", value: yenText(sale.packing))
+                } label: {
+                    ProfitAmount(title: "利益", amount: sale.profit)
+                }
+            }
+            if let notice { Text(notice).foregroundStyle(.red) }
+            if savedForNext {
+                Text("売却を保存しました。").foregroundStyle(.secondary)
+            }
+            if item == nil {
+                Button("保存して次の売却へ") { submit(continueEntry: true) }
+                    .frame(minHeight: 44)
+            }
+            if original != nil {
+                Button("取引取消・返品を記録", role: .destructive) { showingReversal = true }
+                    .confirmationDialog("この売上を集計から外しますか？", isPresented: $showingReversal) {
+                        Button("取引取消を記録", role: .destructive) { reverse(.cancelled) }
+                        Button("返品を記録", role: .destructive) { reverse(.returned) }
+                    }
+            }
+        }
+        .navigationTitle(original != nil ? "売却内容を修正" : "売却を記録")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: marketplaceKey) { loadRecentShipping() }
+        .toolbar {
+            if item == nil || item?.modelContext != nil {
+                ToolbarItem(placement: .cancellationAction) { Button("閉じる", action: onDone) }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(original == nil ? "完了" : "保存") { submit() }
+            }
+        }
+    }
+
+    private func feeDescription(_ sale: Sale) -> String {
+        if sale.actualFee != nil {
+            return sale.feeRate == nil ? "手数料率は要確認・取引画面の手数料を使用" : "取引画面の手数料を使用"
+        }
+        guard let rate = sale.feeRate else { return "手数料率は要確認" }
+        let description = if sale.rounding == .unconfirmed {
+            "端数なし"
+        } else {
+            sale.rounding.title
+        }
+        let label = "売価の\(Ledger.rateText(rate))%・\(description)"
+        guard let day = sale.effectiveFrom, day > 0 else { return label }
+        return "\(label)（\(day / 10_000)年\(day / 100 % 100)月\(day % 100)日から）"
+    }
+
+    private func reverse(_ status: ItemStatus) {
+        guard let item else { return }
+        item.statusKey = status.rawValue
+        if saveLedger(context) { onDone() } else { notice = saveError }
+    }
+
+    private func submit(continueEntry: Bool = false) {
+        savedForNext = false
+        let enteredName = Ledger.itemName(name)
+        if item == nil, !nameInDetails, enteredName == nil {
+            notice = "商品名を入力してください。"
+            return
+        }
+        guard Marketplace(rawValue: marketplaceKey) != nil || item?.modelContext != nil ||
+                existingItem?.marketplaceKey == marketplaceKey || subscriptions.plan.allowsProFeatures else {
+            notice = "販売先を選び直してください。"
+            return
+        }
+        guard let salePrice = Ledger.yen(price, minimum: minimumPrice) else {
+            notice = "売価を\(minimumPrice)円以上で入力してください。"
+            return
+        }
+        if requiresActualFee && actualFee.isEmpty {
+            notice = "取引画面の手数料を入力してください。無料の場合は0円を入力してください。"
+            return
+        }
+        if !actualFee.isEmpty && (Ledger.yen(actualFee).map { $0 <= salePrice } != true) {
+            notice = "手数料を0円から売価までの整数で入力してください。"
+            return
+        }
+        guard let sale else {
+            notice = "送料・梱包費・仕入れ値・手数料率の入力を確認してください。"
+            return
+        }
+        let target = existingItem ?? item.flatMap { $0.modelContext == nil ? nil : $0 }
+            ?? Item(name: item?.name ?? enteredName ?? "商品名なし", purchaseCost: sale.cost,
+                    listingPrice: item?.listingPrice ?? sale.price, marketplaceKey: marketplaceKey, status: .sold)
+        if let item, target !== item {
+            target.name = item.name
+            target.purchaseCost = item.purchaseCost
+            target.listingPrice = item.listingPrice
+            target.marketplaceKey = marketplaceKey
+            target.photoData = item.photoData
+        }
+        if original != nil, let enteredName { target.name = enteredName }
+        target.record(sale, method: method)
+        if original == nil || sale.shipping != original?.shipping {
+            target.shippingWasEntered = !shipping.isEmpty
+        }
+        if target.modelContext == nil { context.insert(target) }
+        guard saveLedger(context) else {
+            notice = saveError
+            return
+        }
+        if continueEntry {
+            name = ""
+            price = ""
+            method = .none
+            actualFee = ""
+            shipping = ""
+            purchase = ""
+            date = .now
+            packing = ""
+            notice = nil
+            savedForNext = true
+            loadRecentShipping()
+        } else {
+            onDone()
+        }
+    }
+}
+
+@MainActor
+struct DefaultsEditor: View {
+    @Environment(SubscriptionStore.self) private var subscriptions
+    @AppStorage(Defaults.storageKey) private var defaultsData = Data()
+    @State private var rates: [String: String] = [:]
+    @State private var effectiveDate = Date.now
+    @State private var costs: [String: String] = [:]
+    @State private var notice: String?
+    @State private var showingPaywall = false
+    let onDone: () -> Void
+
+    var body: some View {
+        let defaults = Defaults(data: defaultsData)
+        Form {
+            Section {
+                ForEach(Marketplace.allCases) { market in
+                    let key = market.rawValue
+                    let rule = defaults.feeRule(for: key, on: effectiveDate)
+                    let startingRate = rule?.rate.map(Ledger.rateText) ?? ""
+                    NumberField(title: "\(market.title)（\(rule?.rateLabel ?? "要確認")）",
+                                value: field($rates, key, startingRate), keyboard: .decimalPad)
+                }
+                DatePicker("適用開始日", selection: $effectiveDate, displayedComponents: .date)
+                    .environment(\.timeZone, Ledger.calendar.timeZone)
+            } header: {
+                Text("手数料率の初期値（%）")
+            } footer: {
+                Text("取引画面で料率をご確認ください。保存済みの売上には反映されません。")
+            }
+            Section("送料の初期値（円）") {
+                ForEach(ShippingMethod.allCases) { method in
+                    YenField(title: "\(method.title)（\(defaults.costLabel(for: method))）",
+                             value: field($costs, method.rawValue, String(defaults.cost(for: method))))
+                }
+            }
+            Section("カスタム販売先") {
+                if subscriptions.plan.allowsProFeatures {
+                    ForEach(defaults.customMarketplaces ?? []) { marketplace in
+                        NavigationLink(marketplace.name) { CustomMarketplaceEditor(marketplace: marketplace) }
+                    }
+                    NavigationLink("販売先を追加") { CustomMarketplaceEditor() }
+                } else {
+                    Button("プロプランで販売先を追加") { showingPaywall = true }
+                }
+            }
+            if let notice { Text(notice).foregroundStyle(.red) }
+            Section {
+                LegalLinks()
+            }
+        }
+        .navigationTitle("初期値の設定")
+        .sheet(isPresented: $showingPaywall) { PaywallView() }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("閉じる", action: onDone) }
+            ToolbarItem(placement: .confirmationAction) { Button("保存", action: submit) }
+        }
+    }
+
+    private func field(_ values: Binding<[String: String]>, _ key: String, _ fallback: String) -> Binding<String> {
+        Binding(get: { values.wrappedValue[key] ?? fallback },
+                set: { values.wrappedValue[key] = $0 })
+    }
+
+    private func submit() {
+        var defaults = Defaults(data: defaultsData)
+        for (key, input) in rates {
+            guard let rate = Ledger.rate(input) else {
+                notice = "手数料率は0〜100%で、小数第2位まで入力できます。"
+                return
+            }
+            defaults.setRate(rate, for: key, effectiveOn: effectiveDate)
+        }
+        for (key, input) in costs {
+            guard let cost = Ledger.yen(input) else {
+                notice = "送料は0円以上の整数で入力してください。"
+                return
+            }
+            defaults.costs[key] = cost
+        }
+        guard let data = try? JSONEncoder().encode(defaults) else {
+            notice = saveError
+            return
+        }
+        defaultsData = data
+        onDone()
+    }
+}
+
+struct YenField: View {
+    let title: String
+    @Binding var value: String
+
+    var body: some View {
+        NumberField(title: title, value: $value, keyboard: .numberPad)
+    }
+}
+
+struct NumberField: View {
+    let title: String
+    @Binding var value: String
+    let keyboard: UIKeyboardType
+
+    var body: some View {
+        LabeledContent {
+            TextField("0", text: $value)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(title)
+        } label: {
+            Text(title)
+        }
+    }
+}

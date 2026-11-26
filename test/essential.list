@@ -1,0 +1,4 @@
+behaviour checks/ledger.test.mjs
+behaviour checks/screenshot-demo.test.mjs
+behaviour checks/app-store.test.mjs
+behaviour checks/publication-allowlist.test.mjs

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "land": "land/main",
+  "test": ["node", "--import", "./test/helpers/no-real-root.mjs", "--test", "checks/*.test.mjs"],
+  "publish": {
+    "github": "YutoNishimura-v2/furima-ledger",
+    "visibility": "public",
+    "branch": "main",
+    "allow": ["9ee2e455332126250ba0f6f7614fde34300b5ae285b85007c29d60a9a2853e69"]
+  }
+}
