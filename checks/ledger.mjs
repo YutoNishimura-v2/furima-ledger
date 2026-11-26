@@ -5,7 +5,10 @@ export const officialFees = {
   yahoo: [{ effectiveFrom: 20261126, rate: 500, rounding: 'actualOnly' }],
 };
 export const minimumSaleYen = 300;
-export const sampleShipping = Object.freeze({ small: 200, parcel: 800, none: 0 });
+export const sampleShipping = Object.freeze({
+  small: 200, parcel: 800, none: 0, other: 0,
+  nekopos: 210, yuPacketPost: 215, yuPacketPostMini: 180, compactParcel: 450, parcel60: 750,
+});
 export const freeActiveItemLimit = 30;
 export const longUnsoldDays = 30;
 const maximumYen = 999_999_999;
@@ -44,6 +47,10 @@ export function feeRuleFor(rules, date) {
     .sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
 }
 
+export function estimatedFee(price, rule) {
+  return rule?.rate == null ? null : Math.floor(price * rule.rate / fullRate);
+}
+
 export function sale({
   price, feeRate, method, presetCost, manualCost, cost, packing = 0, date, actualFee,
   rounding = 'down', status = 'sold', restoring = false,
@@ -56,7 +63,7 @@ export function sale({
   const product = feeRate == null ? null : price * feeRate;
   let fee = actualFee;
   if (fee == null && product != null) {
-    if (rounding === 'down') fee = Math.floor(product / fullRate);
+    if (rounding === 'down' || rounding === 'estimatedDown') fee = estimatedFee(price, { rate: feeRate });
     if (rounding === 'nearest') fee = Math.floor((product + fullRate / 2) / fullRate);
     if (rounding === 'unconfirmed' && product % fullRate === 0) fee = product / fullRate;
   }
@@ -103,27 +110,44 @@ export function monthlyTotals(sales, date) {
 }
 
 function emptyTotals() {
-  return { sales: 0, fees: 0, shipping: 0, profit: 0 };
+  return { sales: 0, fees: 0, shipping: 0, cost: 0, packing: 0, profit: 0, count: 0 };
 }
 
 function addSale(totals, sale) {
   totals.sales += sale.price;
   totals.fees += sale.fee;
   totals.shipping += sale.shipping;
+  totals.cost += sale.cost ?? 0;
+  totals.packing += sale.packing ?? 0;
   totals.profit += sale.profit;
+  totals.count += 1;
+}
+
+export function includesInYearExport(status, soldAt, year) {
+  return status === 'sold' && soldAt != null && Math.floor(monthKey(soldAt) / 12) === year;
+}
+
+export function yearlyMonthlyTotals(sales, year) {
+  const months = Array.from({ length: 12 }, emptyTotals);
+  for (const sale of sales) {
+    if (!includesInYearExport(sale.status, sale.date, year)) continue;
+    addSale(months[monthKey(sale.date) - year * 12], sale);
+  }
+  return months;
 }
 
 export function yearlyTotals(sales, year) {
+  const months = yearlyMonthlyTotals(sales, year);
   const total = emptyTotals();
-  const monthlyProfit = Array(12).fill(0);
-  for (const sale of sales) {
-    if (sale.status !== 'sold') continue;
-    const month = monthKey(sale.date) - year * 12;
-    if (month < 0 || month >= 12 || !Number.isInteger(month)) continue;
-    addSale(total, sale);
-    monthlyProfit[month] += sale.profit;
+  for (const month of months) {
+    for (const key of Object.keys(total)) total[key] += month[key];
   }
-  return { total, monthlyProfit };
+  return { total, monthlyProfit: months.map(({ profit }) => profit) };
+}
+
+export function periodTitle(period, date) {
+  const month = monthKey(date);
+  return period === 'month' ? `${month % 12 + 1}月の利益` : `${Math.floor(month / 12)}年の利益`;
 }
 
 export function roundHalfAwayFromZero(numerator, denominator) {

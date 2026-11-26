@@ -31,7 +31,8 @@ public enum ItemStatus: String, CaseIterable, Identifiable {
 }
 
 public enum ShippingMethod: String, CaseIterable, Identifiable {
-    case small, parcel, none
+    case small, parcel, none, other
+    case nekopos, yuPacketPost, yuPacketPostMini, compactParcel, parcel60
 
     public var id: String { rawValue }
     public var title: String {
@@ -39,6 +40,12 @@ public enum ShippingMethod: String, CaseIterable, Identifiable {
         case .small: "小型配送"
         case .parcel: "宅配便"
         case .none: "送料なし"
+        case .other: "その他の配送"
+        case .nekopos: "ネコポス"
+        case .yuPacketPost: "ゆうパケットポスト"
+        case .yuPacketPostMini: "ゆうパケットポストmini"
+        case .compactParcel: "宅急便コンパクト"
+        case .parcel60: "宅急便60サイズ"
         }
     }
 
@@ -46,7 +53,12 @@ public enum ShippingMethod: String, CaseIterable, Identifiable {
         switch self {
         case .small: 200
         case .parcel: 800
-        case .none: 0
+        case .none, .other: 0
+        case .nekopos: 210
+        case .yuPacketPost: 215
+        case .yuPacketPostMini: 180
+        case .compactParcel: 450
+        case .parcel60: 750
         }
     }
 }
@@ -74,11 +86,12 @@ public enum Plan {
 }
 
 public enum FeeRounding: String, Codable {
-    case down, nearest, unconfirmed, actualOnly
+    case down, nearest, unconfirmed, actualOnly, estimatedDown
 
     public var title: String {
         switch self {
         case .down: "1円未満切り捨て"
+        case .estimatedDown: "手数料は概算"
         case .nearest: "1円未満四捨五入"
         case .unconfirmed: "端数処理は要確認"
         case .actualOnly: "取引ごとの手数料は要確認"
@@ -88,7 +101,7 @@ public enum FeeRounding: String, Codable {
     public func fee(for price: Int, rate: Int) -> Int? {
         let product = price * rate
         switch self {
-        case .down: return product / Ledger.fullRate
+        case .down, .estimatedDown: return product / Ledger.fullRate
         case .nearest: return (product + Ledger.fullRate / 2) / Ledger.fullRate
         case .unconfirmed:
             return product.isMultiple(of: Ledger.fullRate) ? product / Ledger.fullRate : nil
@@ -117,6 +130,10 @@ public struct FeeRule: Codable {
         // The advertised rate does not predict transaction fees with tax, shipping, or offers.
         .yahoo: [FeeRule(effectiveFrom: 20261126, rate: 500, rounding: .actualOnly)],
     ]
+
+    public func estimatedFee(for price: Int) -> Int? {
+        rate.flatMap { FeeRounding.estimatedDown.fee(for: price, rate: $0) }
+    }
 
     public static func applicable(_ rules: [FeeRule], on date: Date) -> FeeRule? {
         let day = dayKey(date)
@@ -208,17 +225,26 @@ public enum Ledger {
         return totals
     }
 
-    public static func yearlyTotals(_ sales: [Sale], year: Int) -> (total: Totals, monthlyProfit: [Int]) {
+    public static func yearlyMonthlyTotals(_ sales: [Sale], year: Int) -> [Totals] {
         let calendar = calendar
-        var total = Totals()
-        var monthlyProfit = Array(repeating: 0, count: 12)
+        var months = Array(repeating: Totals(), count: 12)
         for sale in sales {
             let parts = calendar.dateComponents([.year, .month], from: sale.date)
             guard parts.year == year, let month = parts.month else { continue }
-            total.add(sale)
-            monthlyProfit[month - 1] += sale.profit
+            months[month - 1].add(sale)
         }
-        return (total, monthlyProfit)
+        return months
+    }
+
+    public static func yearlyTotals(_ sales: [Sale], year: Int) -> (total: Totals, monthlyProfit: [Int]) {
+        let months = yearlyMonthlyTotals(sales, year: year)
+        let total = Totals.sum(months)
+        return (total, months.map(\.profit))
+    }
+
+    public static func includesInYearExport(status: ItemStatus, soldAt: Date?, year: Int) -> Bool {
+        guard status == .sold, let soldAt else { return false }
+        return calendar.component(.year, from: soldAt) == year
     }
 
     public static func roundHalfAwayFromZero(_ numerator: Int, by denominator: Int) -> Int {
@@ -238,6 +264,13 @@ public enum Ledger {
         let magnitude = abs(tenths)
         let sign = tenths < 0 ? "-" : ""
         return "\(sign)\(magnitude / 10).\(magnitude % 10)%"
+    }
+
+    public static func periodTitle(period: SummaryPeriod, asOf date: Date) -> String {
+        switch period {
+        case .month: "\(calendar.component(.month, from: date))月の利益"
+        case .year: "\(calendar.component(.year, from: date))年の利益"
+        }
     }
 
     public static func changeText(_ delta: Int, period: SummaryPeriod, unit: String = "円") -> String {
@@ -379,6 +412,22 @@ public struct Totals {
     public internal(set) var packing = 0
     public internal(set) var profit = 0
     public internal(set) var count = 0
+
+    public var expenses: Int { cost + fees + shipping + packing }
+
+    public static func sum(_ months: [Totals]) -> Totals {
+        months.reduce(into: Totals()) { $0.add($1) }
+    }
+
+    private mutating func add(_ totals: Totals) {
+        sales += totals.sales
+        fees += totals.fees
+        shipping += totals.shipping
+        cost += totals.cost
+        packing += totals.packing
+        profit += totals.profit
+        count += totals.count
+    }
 
     fileprivate mutating func add(_ sale: Sale) {
         sales += sale.price

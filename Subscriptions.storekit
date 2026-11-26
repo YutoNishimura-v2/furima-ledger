@@ -24,14 +24,14 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "商品登録の上限なし（月額・仮の値）",
+              "description": "商品登録の上限なし（月額）",
               "displayName": "プロ月額",
               "locale": "ja"
             }
           ],
           "productID": "app.furimaledger.pro.monthly",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "プロ月額（仮の値）",
+          "referenceName": "プロ月額（ローカル試験用）",
           "subscriptionGroupID": "9FF2A853-7C04-4E0C-9494-F650291E4E04",
           "type": "RecurringSubscription"
         },
@@ -50,14 +50,14 @@
           },
           "localizations": [
             {
-              "description": "対象者は最初の14日間無料（年額・仮の値）",
+              "description": "対象者は最初の14日間無料（年額）",
               "displayName": "プロ年額",
               "locale": "ja"
             }
           ],
           "productID": "app.furimaledger.pro.yearly",
           "recurringSubscriptionPeriod": "P1Y",
-          "referenceName": "プロ年額（仮の値）",
+          "referenceName": "プロ年額（ローカル試験用）",
           "subscriptionGroupID": "9FF2A853-7C04-4E0C-9494-F650291E4E04",
           "type": "RecurringSubscription"
         }

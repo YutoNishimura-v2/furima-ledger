@@ -21,3 +21,11 @@ export function readLedgerSwiftSources() {
 export function readBenchmarkDoc() {
   return readFileSync(new URL('../../docs/benchmark.md', import.meta.url), 'utf8');
 }
+
+export function readAppStoreDescription() {
+  return readFileSync(new URL('../../docs/app-store/description.ja.md', import.meta.url), 'utf8');
+}
+
+export function readLocalStoreKitCatalog() {
+  return readFileSync(new URL('../../Subscriptions.storekit', import.meta.url), 'utf8');
+}

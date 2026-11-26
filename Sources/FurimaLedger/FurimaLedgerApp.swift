@@ -85,7 +85,15 @@ final class Item {
     }
 
     var status: ItemStatus { ItemStatus(rawValue: statusKey) ?? .inStock }
-    var shippingMethod: ShippingMethod? { shippingKey.flatMap(ShippingMethod.init(rawValue:)) }
+    var shippingMethod: ShippingMethod? {
+        shippingKey.flatMap(ShippingMethod.init(rawValue:)).map {
+            Self.shippingMethod($0, for: shippingCost ?? 0)
+        }
+    }
+
+    static func shippingMethod(_ method: ShippingMethod, for amount: Int) -> ShippingMethod {
+        method == .none && amount > 0 ? .other : method
+    }
 
     var ledgerRowLabel: String {
         let price = (salePrice ?? listingPrice).formatted(.number.locale(Locale(identifier: "ja_JP")))
@@ -162,7 +170,7 @@ struct Defaults: Codable {
     }
 
     func costLabel(for method: ShippingMethod) -> String {
-        costs[method.rawValue] == nil ? "仮の値" : "設定値"
+        costs[method.rawValue] == nil ? "目安" : "設定値"
     }
 
     func customMarketplace(for key: String) -> CustomMarketplace? {

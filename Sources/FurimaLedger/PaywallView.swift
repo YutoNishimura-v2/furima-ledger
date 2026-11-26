@@ -29,9 +29,9 @@ struct PaywallView: View {
                             .font(.title2.weight(.semibold))
                         Text("無料は在庫・出品中あわせて\(Plan.freeActiveItemLimit)件まで")
                             .foregroundStyle(.secondary)
-                        Text(fromAnnualReport
-                             ? "プロでは商品を上限なく登録でき、利益ウィジェット・カスタム販売先も使えます。"
-                             : "プロでは年間集計・CSV共有・利益ウィジェット・カスタム販売先も使えます。")
+                        Text("在庫登録の上限なし、年次CSV、利益ウィジェット")
+                            .font(.subheadline.weight(.semibold))
+                        Text("カスタム販売先も使えます。")
                             .foregroundStyle(.secondary)
                         if fromItemLimit {
                             Text("無料プランの上限（\(Plan.freeActiveItemLimit)件）に達しました。")
@@ -50,10 +50,14 @@ struct PaywallView: View {
                         }
                     }
                     Section {
-                        Button(purchaseTitle) {
+                        Button {
                             guard let product = products[selected.id] else { return }
                             perform { try await purchase(product) }
+                        } label: {
+                            Text(purchaseTitle)
+                                .frame(maxWidth: .infinity, minHeight: 48)
                         }
+                        .buttonStyle(.borderedProminent)
                         .disabled(isDemo || loading || busy || products[selected.id] == nil)
                     } footer: {
                         Text(renewalTerms)
@@ -90,10 +94,17 @@ struct PaywallView: View {
                     if let price = displayPrice(for: offer) {
                         Text("\(price) / \(offer.interval)\(priceNote)")
                             .foregroundStyle(.secondary)
-                        if offer == .yearly && hasYearlyTrial {
-                            Text("最初の14日間無料")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                        if offer == .yearly {
+                            if let yearlySavingsText {
+                                Text(yearlySavingsText)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if hasYearlyTrial {
+                                Text("最初の14日間無料")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     } else if !loading {
                         Text("料金を取得できませんでした").foregroundStyle(.secondary)
@@ -110,6 +121,28 @@ struct PaywallView: View {
         .foregroundStyle(.primary)
         .accessibilityAddTraits(selected == offer ? .isSelected : [])
         .disabled(busy)
+    }
+
+    private var yearlySavingsText: String? {
+        let yearlyProduct = products[SubscriptionOffer.yearly.id]
+        let yearlyPrice = yearlyProduct?.price ?? demoPrice(for: .yearly)
+        guard let yearlyPrice else { return nil }
+        let equivalent = yearlyPrice / 12
+        let formatted = if let yearlyProduct {
+            equivalent.formatted(yearlyProduct.priceFormatStyle)
+        } else {
+            equivalent.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
+        }
+        let monthlyPrice = products[SubscriptionOffer.monthly.id]?.price ?? demoPrice(for: .monthly)
+        if let monthlyPrice, yearlyPrice < monthlyPrice * 12 {
+            return "月あたり約\(formatted)・月額プラン12か月分よりお得"
+        }
+        return "月あたり約\(formatted)"
+    }
+
+    private func demoPrice(for offer: SubscriptionOffer) -> Decimal? {
+        guard isDemo, let value = ProcessInfo.processInfo.environment[offer.id].flatMap(Int.init) else { return nil }
+        return Decimal(value)
     }
 
     private var priceNote: String {

@@ -129,3 +129,17 @@
   2. `ProfitAmount` の `.minimumScaleFactor` を `0.55` 以上に引き上げ（**推測**）、`SummaryMetricCard` の金額読み上げにも `spokenProfit` を使い、`NumberField` のラベル重複を解消する。
 - **機械検証できる合格条件**:
   - Node ソース検査（`checks/screenshot-demo.test.mjs`）: `HomeView.swift` の `marginChipText` 行と `BreakdownRow` が `isAccessibilitySize` 分岐を持ち、`FurimaLedgerApp.swift` に `.minimumScaleFactor(0.25)` が残っていないこと。
+
+## 対応
+
+| 順位 | 修正案 | 状況 |
+| --- | --- | --- |
+| 1 | 売却入力 | **直した**。商品名・仕入れ値・配送方法を主欄に表示。送料と配送方法を一緒に引き継ぎ、標準料率が分かる取引では手数料の概算を選んで保存できる。 `Sources/FurimaLedger/Editors.swift:318`、`Sources/FurimaLedger/Editors.swift:364`、`Sources/FurimaLedger/Editors.swift:507`、`Sources/LedgerDomain/Ledger.swift:35`、`Sources/LedgerDomain/Ledger.swift:134` |
+| 2 | 年間集計とCSV | **直した**。0円の月を含む12か月の明細と、選択年の売却済み・全商品のCSVを用意。概算で保存した手数料はCSVで識別できる。 `Sources/FurimaLedger/YearView.swift:97`、`Sources/FurimaLedger/YearView.swift:115`、`Sources/FurimaLedger/YearView.swift:190` |
+| 3 | 購入画面と掲載文 | **直した**。プロの機能、年額の月額換算、購入ボタン、掲載文を更新し、既存のローカル価格を試験用と明示。**見送り**。本番価格は確定記録がないため未確定と記載。 `Sources/FurimaLedger/PaywallView.swift:32`、`Sources/FurimaLedger/PaywallView.swift:60`、`Sources/FurimaLedger/PaywallView.swift:126`、`docs/app-store/description.ja.md:5`、`Subscriptions.storekit:34`、`docs/release-checklist-detail.md:14` |
+| 4 | ストア提出素材 | **次回**。見出しと検索キーワードを整える。アイコンは実画像の選定後、法務URLは公開先を確認後に設定し、Xcodeで提出画像を撮影する。 |
+| 5 | ホームの利益と取引履歴 | **直した**。対象月・年と前期間比を利益のそばに表示し、小カードは総費用に整理。履歴の直近10件から全件へ移動できる。 `Sources/FurimaLedger/HomeView.swift:45`、`Sources/FurimaLedger/HomeView.swift:115`、`Sources/FurimaLedger/HomeView.swift:178` |
+| 6 | 在庫価格・発送管理・通知 | **次回**。在庫価格と発送・評価待ちの集計範囲を扱う。通知はiOSで許可と配信を確認できる回に扱う。 |
+| 7 | アクセシビリティ | **見送り**。文字の折り返し、表示の切れ、VoiceOverの読み上げ順をWindows上では確認できないため。 |
+
+売却入力の再レビューで、カスタム販売先の空欄の送料は初期値を使うようにした。未設定プリセットの呼び方を「目安」にそろえ、「その他の配送」と「送料なし」の初期値が0円のときは入力欄を空ける。設定に基づく自動入力は販売先に連動し、手入力済みの送料と区別する。旧記録で「送料なし」に正の送料がある場合は編集画面とCSVで「その他の配送」として扱う。 `Sources/FurimaLedger/CustomMarketplaceEditor.swift:73`、`Sources/FurimaLedger/Editors.swift:219`、`Sources/FurimaLedger/FurimaLedgerApp.swift:88`、`Sources/FurimaLedger/FurimaLedgerApp.swift:172`

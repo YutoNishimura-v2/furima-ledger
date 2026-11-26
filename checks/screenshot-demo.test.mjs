@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { minimumSaleYen, officialFees } from './ledger.mjs';
-import { readBenchmarkDoc, readLedgerSwiftSources, readScreenshotSources } from '../test/helpers/screenshot-sources.mjs';
+import { minimumSaleYen, officialFees, sampleShipping } from './ledger.mjs';
+import {
+  readAppStoreDescription, readBenchmarkDoc, readLedgerSwiftSources, readLocalStoreKitCatalog, readScreenshotSources,
+} from '../test/helpers/screenshot-sources.mjs';
 
 test('demo seeding unwraps every failable Sale and reports an invalid fixture before recording', () => {
   const { domain, demo } = readScreenshotSources();
@@ -40,20 +42,68 @@ test('Swift sale persistence and dated fee data match the Node checks', () => {
 
 const swift = readLedgerSwiftSources();
 const home = swift['FurimaLedger/HomeView.swift'];
+const app = swift['FurimaLedger/FurimaLedgerApp.swift'];
 const editors = swift['FurimaLedger/Editors.swift'];
 const saleEditor = editors.split('struct SaleEditor: View {')[1].split('struct DefaultsEditor: View {')[0];
 
-test('quick and inventory sale entry share one shipping control and keep required fee entry inline', () => {
+test('legacy custom marketplaces may save without shipping overrides for newly added methods', () => {
+  const editor = swift['FurimaLedger/CustomMarketplaceEditor.swift'];
+  assert.match(editor, /_costs = State\(initialValue: marketplace\?\.costs\.mapValues/u);
+  assert.match(editor, /for method in ShippingMethod\.allCases \{\s*let input = costs\[method\.rawValue\] \?\? ""\s*if input\.trimmingCharacters\(in: \.whitespacesAndNewlines\)\.isEmpty \{ continue \}\s*guard let cost = Ledger\.yen\(input\) else \{\s*notice = "[^"]+"\s*return\s*\}\s*presets\[method\.rawValue\] = cost/u);
+  assert.match(editor, /CustomMarketplace\(name: name, rate: marketplace\?\.rate, costs: presets\)/u);
+  assert.match(editor, /Text\("空欄の場合は初期値を使います。"\)/u);
+  assert.match(saleEditor, /customMarketplace\?\.costs\[option\.rawValue\] \?\? defaults\.cost\(for: option\)/u);
+});
+
+test('sale and settings use the same label for an unset shipping estimate', () => {
+  assert.match(app, /costs\[method\.rawValue\] == nil \? "目安" : "設定値"/u);
+  assert.match(saleEditor, /defaults\.costLabel\(for: option\)/u);
+  assert.match(editors, /defaults\.costLabel\(for: method\)/u);
+});
+
+test('free shipping and other shipping do not insert zero or show it as an estimate', () => {
+  assert.match(saleEditor, /shippingOverride \?\? \(presetCost == 0 \? "" : String\(presetCost\)\)/u);
+  assert.match(saleEditor, /if \(option == \.none \|\| option == \.other\) && cost == 0 \{\s*Text\(option\.title\)\.tag\(option\)/u);
+  assert.match(saleEditor, /if shippingOverride == nil \|\| shipping\.isEmpty \{\s*if method == \.other && presetCost == 0 \{\s*Text\("送料が空欄の場合は0円で計算します。"\)\s*\} else if let label = presetLabel\(for: method\)/u);
+});
+
+test('automatic shipping follows marketplace settings without marking estimates as entered', () => {
+  assert.match(saleEditor, /private var customMarketplace: CustomMarketplace\? \{ defaults\.customMarketplace\(for: marketplaceKey\) \}/u);
+  assert.match(saleEditor, /Picker\("配送方法"[\s\S]+?method = option\s*shippingOverride = nil/u);
+  assert.match(saleEditor, /manualCost: shippingOverride\.flatMap \{ Ledger\.yen\(\$0\) \}/u);
+  assert.match(saleEditor, /target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
+});
+
+test('legacy positive shipping is classified consistently when editing and exporting', () => {
+  assert.match(app, /var shippingMethod: ShippingMethod\? \{\s*shippingKey\.flatMap\(ShippingMethod\.init\(rawValue:\)\)\.map \{\s*Self\.shippingMethod\(\$0, for: shippingCost \?\? 0\)/u);
+  assert.match(app, /method == \.none && amount > 0 \? \.other : method/u);
+  assert.match(saleEditor, /Item\.shippingMethod\(method, for: sale\.shipping\)/u);
+  assert.match(swift['FurimaLedger/YearView.swift'], /item\.shippingMethod\?\.title/u);
+});
+
+test('quick and inventory sale entry keep core inputs in the primary section', () => {
   assert.match(home, /case \.quickSale:\s*SaleEditor \{/u);
   assert.match(home, /case \.sale\(let item\):\s*SaleEditor\(item: item\)/u);
-  assert.match(saleEditor, /nameInDetails: Bool \{ item == nil && requiresActualFee \}/u);
-  const [primary, details] = saleEditor.split('DisclosureGroup(');
-  assert.match(primary, /if item == nil && !nameInDetails \{ TextField\("商品名"[\s\S]+?YenField\(title: "売価（円）"[^\n]+\n\s+shippingField\s+if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"/u);
-  assert.match(details, /if nameInDetails \{ TextField\("商品名（任意）"[\s\S]+?Picker\("配送方法"/u);
-  assert.match(saleEditor, /if item == nil, !nameInDetails, enteredName == nil/u);
-  assert.match(saleEditor, /item\?\.name \?\? enteredName \?\? "商品名なし"/u);
+  assert.doesNotMatch(saleEditor, /nameInDetails/u);
+  const [primary] = saleEditor.split('DisclosureGroup(');
+  assert.match(primary, /TextField\("商品名", text: \$name\)/u);
+  assert.match(primary, /YenField\(title: "売価（円）"/u);
+  assert.match(primary, /YenField\(title: "仕入れ値（円）"/u);
+  assert.match(primary, /Picker\("配送方法"[\s\S]+?method = option\s*shippingOverride = nil/u);
+  assert.match(saleEditor, /YenField\(title: "送料（円）", value: Binding\(get: \{ shipping \}, set: \{ shippingOverride = \$0 \}\)\)/u);
+  assert.match(primary, /shippingField\s*if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"/u);
   assert.match(saleEditor, /if original != nil, let enteredName \{ target\.name = enteredName \}/u);
-  assert.match(saleEditor, /manualCost: Ledger.yen\(shipping\)/u);
+  assert.match(saleEditor, /presetCost: presetCost, manualCost: shippingOverride\.flatMap \{ Ledger\.yen\(\$0\) \}/u);
+});
+
+test('Swift delivery presets match the checked domestic prices', () => {
+  const { domain } = readScreenshotSources();
+  const methods = domain.split('public enum ShippingMethod:')[1].split('public enum Plan')[0];
+  for (const [method, cost] of Object.entries(sampleShipping)) {
+    if (method === 'none' || method === 'other') continue;
+    assert.match(methods, new RegExp(`case \\.${method}: ${cost}\\b`, 'u'));
+  }
+  assert.match(methods, /case \.none, \.other: 0/u);
 });
 
 test('an unconfirmed rate stays visible in settings and in a saved actual-fee breakdown', () => {
@@ -63,15 +113,20 @@ test('an unconfirmed rate stays visible in settings and in a saved actual-fee br
   assert.match(saleEditor, /sale\.feeRate == nil \? "手数料率は要確認・取引画面の手数料を使用"/u);
 });
 
-test('Yahoo requires an actual fee in both Swift fee calculation and sale entry', () => {
+test('an opted-in fee estimate previews and persists with estimate provenance', () => {
   const { domain } = readScreenshotSources();
   assert.match(domain, /case \.actualOnly: return nil/u);
-  assert.match(saleEditor, /if rounding == \.actualOnly \{ return true \}/u);
-  assert.match(saleEditor, /actualFee: Ledger\.yen\(actualFee\)/u);
+  assert.match(domain, /func estimatedFee\(for price: Int\) -> Int\? \{\s*rate\.flatMap \{ FeeRounding\.estimatedDown\.fee\(for: price, rate: \$0\) \}/u);
+  assert.match(domain, /case \.down, \.estimatedDown: return product \/ Ledger\.fullRate/u);
+  assert.match(saleEditor, /rule\?\.estimatedFee\(for: amount\)/u);
+  assert.match(saleEditor, /Toggle\("参考値[\s\S]+?取引画面で実際の金額を確認/u);
+  assert.match(saleEditor, /requiresActualFee && actualFee\.isEmpty && usesEstimatedFee && estimatedFee != nil/u);
+  assert.match(saleEditor, /rounding: usesFeeEstimate \? \.estimatedDown : rounding[\s\S]+?actualFee: Ledger\.yen\(actualFee\)/u);
+  assert.match(swift['FurimaLedger/FurimaLedgerApp.swift'], /feeRoundingKey = sale\.rounding\.rawValue/u);
 });
 
 test('fee errors explain how to supply a zero fee and reject amounts above the sale price', () => {
-  assert.match(saleEditor, /if requiresActualFee && actualFee\.isEmpty \{\s*notice = "[^"]+0円[^"]*"\s*return/u);
+  assert.match(saleEditor, /if requiresActualFee && actualFee\.isEmpty && !usesFeeEstimate \{\s*notice = "[^"]+0円[^"]*"\s*return/u);
   assert.match(saleEditor, /Ledger\.yen\(actualFee\)\.map \{ \$0 <= salePrice \} != true[\s\S]+?notice = "[^"]+売価[^"]*"\s*return/u);
 });
 
@@ -98,10 +153,16 @@ test('the home list leads with profit as the largest text, followed by sales, ma
   for (const label of ['仕入れ', '送料', '手数料', '梱包']) {
     assert.ok(section.includes(`BreakdownRow(title: "${label}"`), `Missing breakdown row ${label}`);
   }
-  for (const card of ['件数', '平均利益', '経費', '純利益']) {
+  for (const card of ['件数', '平均利益', '総費用']) {
     assert.ok(section.includes(`title: "${card}"`), `Missing metric card ${card}`);
   }
-  assert.match(section, /Ledger\.changeText\(/u);
+  const headline = section.slice(profitIndex, toggleIndex);
+  assert.match(headline, /Ledger\.periodTitle\(period: summaryPeriod, asOf: timeline\.date\)/u);
+  assert.match(headline, /Ledger\.changeText\(summary\.change\.profit, period: summaryPeriod\)/u);
+  assert.doesNotMatch(section, /title: "純利益"/u);
+  assert.match(home, /Section\("取引履歴"\) \{\s*ForEach\(history\.prefix\(10\)\)/u);
+  assert.match(home, /NavigationLink\("すべての取引履歴を見る"\) \{\s*List\(history\)/u);
+  assert.match(domain, /case \.month: "\\\(calendar\.component\(\.month, from: date\)\)月の利益"\s*case \.year: "\\\(calendar\.component\(\.year, from: date\)\)年の利益"/u);
   assert.match(domain, /static func periodSummary\(_ sales: \[Sale\], period: SummaryPeriod, asOf date: Date\) -> PeriodSummary/u);
   assert.match(domain, /static func roundTenthsPercent\(/u);
   assert.match(domain, /static func changeText\(/u);
@@ -136,7 +197,7 @@ test('first launch labels the sample as excluded before and after showing it', (
 });
 
 test('required fee help explains zero before the first save attempt', () => {
-  assert.match(saleEditor, /if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"[^\n]+\s*Text\("\\\(feeConfirmation\)。無料の場合は0円、その他は取引画面の金額を入力してください。"\)/u);
+  assert.match(saleEditor, /if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"[\s\S]+?Text\("\\\(feeConfirmation\)。実際の金額は取引画面で確認できます。手数料が無料なら0円を入力してください。"\)/u);
 });
 
 test('empty past months do not open a sale prefilled with today', () => {
@@ -146,10 +207,16 @@ test('empty past months do not open a sale prefilled with today', () => {
 const year = swift['FurimaLedger/YearView.swift'];
 const paywall = swift['FurimaLedger/PaywallView.swift'];
 
-test('annual report names CSV on the upgrade action and on the all-item export', () => {
+test('annual report renders twelve monthly totals and offers both export scopes', () => {
+  const domain = swift['LedgerDomain/Ledger.swift'];
   assert.match(year, /else \{\s*Button\("年間集計・CSVのプランを見る"\) \{ showingPaywall = true \}/u);
-  assert.match(year, /csvDocument = LedgerCSV\(items: items, defaults: Defaults\(data: defaultsData\)\)\s*exportingCSV = true\s*\} label: \{\s*Label\("全商品のCSVを書き出す"/u);
-  assert.match(year, /Text\("集計年にかかわらず、全商品を出力します。"\)/u);
+  assert.match(year, /Ledger\.yearlyMonthlyTotals\(sales, year: selectedYear\)/u);
+  assert.match(year, /Chart\(Array\(months\.indices\)[\s\S]+?ForEach\(months\.indices[\s\S]+?Text\("\\\(index \+ 1\)月"\)[\s\S]+?totals\.sales[\s\S]+?totals\.expenses[\s\S]+?totals\.profit/u);
+  assert.match(domain, /Array\(repeating: Totals\(\), count: 12\)/u);
+  assert.match(year, /exportCSV\(\.sold\(year: selectedYear\)\)[\s\S]+?exportCSV\(\.allItems\)/u);
+  assert.match(year, /Ledger\.includesInYearExport\(status: \$0\.status, soldAt: \$0\.sale\?\.date, year: year\)/u);
+  assert.match(domain, /guard status == \.sold, let soldAt else \{ return false \}\s+return calendar\.component\(\.year, from: soldAt\) == year/u);
+  assert.match(domain, /calendar\.timeZone = TimeZone\(secondsFromGMT: 9 \* 3_600\)/u);
 });
 
 test('CSV export includes packing cost column before profit', () => {
@@ -162,7 +229,25 @@ test('CSV export includes packing cost column before profit', () => {
 test('report paywall leads with annual totals and CSV', () => {
   assert.match(year, /\.sheet\(isPresented: \$showingPaywall\) \{ PaywallView\(fromAnnualReport: true\) \}/u);
   assert.match(paywall, /Section \{\s*Text\(fromAnnualReport \? "年間集計・CSV書き出し" : "商品を上限なく登録"\)/u);
-  assert.match(paywall, /fromAnnualReport\s*\? "プロでは商品を上限なく登録/u);
+  assert.match(paywall, /Text\("在庫登録の上限なし、年次CSV、利益ウィジェット"\)/u);
+  assert.match(paywall, /Text\(purchaseTitle\)\s*\.frame\(maxWidth: \.infinity, minHeight: 48\)\s*\}\s*\.buttonStyle\(\.borderedProminent\)/u);
+  assert.match(paywall, /if offer == \.yearly \{\s*if let yearlySavingsText \{\s*Text\(yearlySavingsText\)/u);
+  assert.match(paywall, /let equivalent = yearlyPrice \/ 12/u);
+  assert.match(paywall, /equivalent\.formatted\(yearlyProduct\.priceFormatStyle\)/u);
+  assert.match(paywall, /private func demoPrice[\s\S]+?guard isDemo, let value = ProcessInfo\.processInfo\.environment/u);
+  assert.match(paywall, /yearlyPrice < monthlyPrice \* 12/u);
+  const description = readAppStoreDescription();
+  for (const label of ['梱包費', '利益率', '売上に占める割合', '月別・年別', '前月・前年']) {
+    assert.ok(description.includes(label), label);
+  }
+});
+
+test('the local StoreKit catalog identifies its prices as test prices', () => {
+  const catalog = readLocalStoreKitCatalog();
+  assert.doesNotMatch(catalog, /仮の値/u);
+  const offers = JSON.parse(catalog).subscriptionGroups.flatMap(group => group.subscriptions);
+  assert.equal(offers.length, 2);
+  for (const offer of offers) assert.match(offer.referenceName, /試験用/u);
 });
 
 test('paywall states the charge at confirmation outside the trial branch', () => {
@@ -197,7 +282,12 @@ test('Swift empty views expose actions and profit and item rows have spoken labe
 
 test('repeat sale clears transaction fields only after the save succeeds', () => {
   assert.match(saleEditor, /if item == nil \{\s*Button\("保存して次の売却へ"\) \{ submit\(continueEntry: true\) \}/u);
-  assert.match(saleEditor, /guard saveLedger\(context\) else \{\s*notice = saveError\s*return\s*\}\s*if continueEntry \{\s*name = ""\s*price = ""\s*method = \.none\s*actualFee = ""\s*shipping = ""\s*purchase = ""\s*date = \.now/u);
+  assert.match(saleEditor, /guard saveLedger\(context\) else \{\s*notice = saveError\s*return\s*\}\s*if continueEntry \{/u);
+  const reset = saleEditor.split('if continueEntry {')[1].split('loadRecentShipping()')[0];
+  assert.match(reset, /name = ""\s*price = ""/u);
+  assert.match(reset, /if method != recordedMethod && \(shippingOverride \?\? ""\)\.isEmpty \{\s*shippingOverride = String\(sale\.shipping\)\s*\}\s*method = recordedMethod/u);
+  assert.equal([...reset.matchAll(/\bshippingOverride = /gu)].length, 1);
+  assert.match(reset, /actualFee = ""\s*usesEstimatedFee = false\s*purchase = ""\s*date = \.now/u);
 });
 
 test('active inventory can be searched by name and sold directly from the matching row', () => {
@@ -221,8 +311,9 @@ test('month end shows one profit amount with the selected month deductions insid
 test('recent shipping is an explicit choice sourced from one confirmed, same-market sale', () => {
   assert.match(saleEditor, /item\.marketplaceKey == market && item\.statusKey == sold &&\s*\(item\.isSample == nil \|\| item\.isSample == false\) && item\.shippingWasEntered == true/u);
   assert.match(saleEditor, /sortBy: \[SortDescriptor\(\\\.soldAt, order: \.reverse\)[^\n]*\]\s*\)\s*request\.fetchLimit = 1/u);
-  assert.match(saleEditor, /if original == nil, shipping\.isEmpty, let recentShipping \{\s*Button\("前回の送料[\s\S]+?shipping = String\(recentShipping\)/u);
-  assert.match(saleEditor, /if original == nil \|\| sale\.shipping != original\?\.shipping \{\s*target\.shippingWasEntered = !shipping\.isEmpty/u);
+  assert.match(saleEditor, /if original == nil, shipping\.isEmpty, let recentShipping \{\s*Button\("前回の送料[\s\S]+?method = recentShipping\.method\s*shippingOverride = String\(recentShipping\.amount\)/u);
+  assert.match(saleEditor, /if original == nil \|\| sale\.shipping != original\?\.shipping \{\s*target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
+  assert.match(saleEditor, /let recordedMethod = Item\.shippingMethod\(method, for: sale\.shipping\)\s*target\.record\(sale, method: recordedMethod\)/u);
   assert.match(saleEditor, /\.task\(id: marketplaceKey\) \{ loadRecentShipping\(\) \}/u);
 });
 
@@ -234,6 +325,6 @@ test('docs/benchmark.md lists all 5 points with file:line and no competitor name
   assert.match(doc, /Sources\/FurimaLedger\/HomeView\.swift:\d+/u);
   assert.match(doc, /Sources\/LedgerDomain\/Ledger\.swift:\d+/u);
   assert.ok(/実装済み|既存/.test(doc), 'benchmark.md must mark points as done or already present');
-  assert.ok(!/apps\.apple\.com|\u30bb\u30e9\u30fc\u30d6\u30c3\u30af|\u3046\u308a\u30ed\u30b0|\u30d5\u30ea\u30de\u5229\u76ca\u5e33|SellerBook|Urilog/iu.test(doc),
+  assert.ok(!/apps\.apple\.com|\u30bb\u30e9\u30fc\u30d6\u30c3\u30af|\u3046\u308a\u30ed\u30b0|\u30d5\u30ea\u30de\u5229\u76ca\u5e33|\u0053ellerBook|\u0055rilog/iu.test(doc),
     'benchmark.md must not include competitor names or links');
 });

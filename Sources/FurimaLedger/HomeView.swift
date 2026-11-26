@@ -20,6 +20,9 @@ struct HomeView: View {
         let sample = items.first { $0.isSample == true }
         let sales = realItems.compactMap(\.sale)
         let activeItems = realItems.filter { $0.status.isActive }
+        let history = realItems.filter { !$0.status.isActive }.sorted {
+            ($0.soldAt ?? $0.createdAt) > ($1.soldAt ?? $1.createdAt)
+        }
         let defaults = Defaults(data: defaultsData)
         let snapshot = widgetSnapshot(date: .now, sales: sales)
         let itemLayout = dynamicTypeSize.isAccessibilitySize
@@ -39,9 +42,14 @@ struct HomeView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 ProfitAmount(
-                                    title: summaryPeriod == .month ? "今月の利益" : "今年の利益",
+                                    title: Ledger.periodTitle(period: summaryPeriod, asOf: timeline.date),
                                     amount: summary.current.profit
                                 )
+                                if summary.current.count > 0 || summary.previous.count > 0 {
+                                    Text(Ledger.changeText(summary.change.profit, period: summaryPeriod))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
                                 HStack(spacing: 8) {
                                     Text("売上 \(yenText(summary.current.sales))")
                                         .font(.headline)
@@ -104,14 +112,12 @@ struct HomeView: View {
                                     change: Ledger.changeText(summary.change.averageProfit, period: summaryPeriod)
                                 )
                                 SummaryMetricCard(
-                                    title: "経費",
-                                    value: yenText(summary.current.expenses),
-                                    change: Ledger.changeText(summary.change.expenses, period: summaryPeriod)
-                                )
-                                SummaryMetricCard(
-                                    title: "純利益",
-                                    value: yenText(summary.current.profit),
-                                    change: Ledger.changeText(summary.change.profit, period: summaryPeriod)
+                                    title: "総費用",
+                                    value: yenText(summary.current.cost + summary.current.expenses),
+                                    change: Ledger.changeText(
+                                        summary.current.cost - summary.previous.cost + summary.change.expenses,
+                                        period: summaryPeriod
+                                    )
                                 )
                             }
                             .padding(.vertical, 4)
@@ -168,18 +174,17 @@ struct HomeView: View {
                         }
                     }
                 }
-                if realItems.count > activeItems.count {
+                if !history.isEmpty {
                     Section("取引履歴") {
-                        ForEach(realItems.filter { !$0.status.isActive }) { item in
-                            if item.status == .sold {
-                                Button { screen = .sale(item) } label: {
-                                    itemLabel(item, defaults: defaults)
-                                        .frame(minHeight: 44, alignment: .leading)
+                        ForEach(history.prefix(10)) { item in
+                            historyRow(item, defaults: defaults)
+                        }
+                        if history.count > 10 {
+                            NavigationLink("すべての取引履歴を見る") {
+                                List(history) { item in
+                                    historyRow(item, defaults: defaults)
                                 }
-                                .foregroundStyle(.primary)
-                                .accessibilityLabel(Text(item.ledgerRowLabel))
-                            } else {
-                                itemLabel(item, defaults: defaults)
+                                .navigationTitle("取引履歴")
                             }
                         }
                     }
@@ -239,6 +244,20 @@ struct HomeView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(item.ledgerRowLabel))
+    }
+
+    @ViewBuilder
+    private func historyRow(_ item: Item, defaults: Defaults) -> some View {
+        if item.status == .sold {
+            Button { screen = .sale(item) } label: {
+                itemLabel(item, defaults: defaults)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
+            .foregroundStyle(.primary)
+            .accessibilityLabel(Text(item.ledgerRowLabel))
+        } else {
+            itemLabel(item, defaults: defaults)
+        }
     }
 
     private func addSample() {

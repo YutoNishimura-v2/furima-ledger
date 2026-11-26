@@ -29,7 +29,7 @@ struct YearView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingPaywall) { PaywallView(fromAnnualReport: true) }
         .fileExporter(isPresented: $exportingCSV, document: csvDocument,
-                      contentType: .commaSeparatedText, defaultFilename: "フリマ台帳") { result in
+                      contentType: .commaSeparatedText, defaultFilename: csvDocument?.filename ?? "フリマ台帳") { result in
             if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
                 exportNotice = "書き出せませんでした。別の保存先を選び、もう一度お試しください。"
             }
@@ -43,8 +43,9 @@ struct YearView: View {
         let currentYear = calendar.component(.year, from: .now)
         let years = Set(sales.map { calendar.component(.year, from: $0.date) }).union([currentYear])
         let selectedYear = years.contains(year) ? year : currentYear
-        let hasSales = sales.contains { calendar.component(.year, from: $0.date) == selectedYear }
-        let summary = Ledger.yearlyTotals(sales, year: selectedYear)
+        let months = Ledger.yearlyMonthlyTotals(sales, year: selectedYear)
+        let total = Totals.sum(months)
+        let hasSales = total.count > 0
         return Group {
             Picker("集計年", selection: Binding(get: { selectedYear }, set: { year = $0 })) {
                 ForEach(years.sorted(by: >), id: \.self) {
@@ -53,22 +54,22 @@ struct YearView: View {
             }
             Section {
                 DisclosureGroup {
-                    LabeledContent("売上", value: yenText(summary.total.sales))
-                    LabeledContent("手数料", value: yenText(summary.total.fees))
-                    LabeledContent("送料", value: yenText(summary.total.shipping))
-                    LabeledContent("仕入れ値", value: yenText(summary.total.cost))
-                    LabeledContent("梱包費", value: yenText(summary.total.packing))
+                    LabeledContent("売上", value: yenText(total.sales))
+                    LabeledContent("手数料", value: yenText(total.fees))
+                    LabeledContent("送料", value: yenText(total.shipping))
+                    LabeledContent("仕入れ値", value: yenText(total.cost))
+                    LabeledContent("梱包費", value: yenText(total.packing))
                 } label: {
-                    ProfitAmount(title: "年間の利益", amount: summary.total.profit)
+                    ProfitAmount(title: "年間の利益", amount: total.profit)
                 }
             } footer: {
                 Text("副収入に関するルールは、個々の状況によって異なります。")
             }
             Section("月ごとの利益（円）") {
                 if hasSales {
-                    Chart(Array(summary.monthlyProfit.indices), id: \.self) { index in
+                    Chart(Array(months.indices), id: \.self) { index in
                         let month = index + 1
-                        let profit = summary.monthlyProfit[index]
+                        let profit = months[index].profit
                         BarMark(
                             x: .value("月", Double(month)),
                             y: .value("利益", profit)
@@ -93,14 +94,32 @@ struct YearView: View {
                 }
             }
             Section {
+                DisclosureGroup("月別の売上・費用・利益") {
+                    ForEach(months.indices, id: \.self) { index in
+                        let totals = months[index]
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(index + 1)月").font(.headline)
+                            LabeledContent("売上", value: yenText(totals.sales))
+                            LabeledContent("費用", value: yenText(totals.expenses))
+                            LabeledContent("利益", value: yenText(totals.profit))
+                        }
+                    }
+                }
+            }
+            Section {
                 if items.isEmpty {
                     Text("書き出せる商品がありません")
                     Button("商品を追加", action: add)
                 } else {
                     Button {
-                        exportNotice = nil
-                        csvDocument = LedgerCSV(items: items, defaults: Defaults(data: defaultsData))
-                        exportingCSV = true
+                        exportCSV(.sold(year: selectedYear))
+                    } label: {
+                        Label("\(selectedYear)年の売却済みCSVを書き出す", systemImage: "square.and.arrow.up")
+                            .frame(minHeight: 44)
+                    }
+                    .disabled(!hasSales)
+                    Button {
+                        exportCSV(.allItems)
                     } label: {
                         Label("全商品のCSVを書き出す", systemImage: "square.and.arrow.up")
                             .frame(minHeight: 44)
@@ -111,17 +130,40 @@ struct YearView: View {
                 Text("書き出し")
             } footer: {
                 if !items.isEmpty {
-                    Text("集計年にかかわらず、全商品を出力します。")
+                    Text("年別CSVは売却済みのみ、全商品のCSVは在庫や取引取消・返品も含みます。")
                 }
             }
         }
     }
+
+    private func exportCSV(_ scope: LedgerCSV.Scope) {
+        exportNotice = nil
+        csvDocument = LedgerCSV(items: items, defaults: Defaults(data: defaultsData), scope: scope)
+        exportingCSV = true
+    }
 }
 
 private struct LedgerCSV: FileDocument {
-    let rows: [[String]]
+    enum Scope {
+        case allItems
+        case sold(year: Int)
+    }
 
-    init(items: [Item], defaults: Defaults) {
+    let rows: [[String]]
+    let filename: String
+
+    init(items: [Item], defaults: Defaults, scope: Scope) {
+        let exportItems: [Item]
+        switch scope {
+        case .allItems:
+            filename = "フリマ台帳-全商品"
+            exportItems = items
+        case .sold(let year):
+            filename = "フリマ台帳-\(year)年-売却済み"
+            exportItems = items.filter {
+                Ledger.includesInYearExport(status: $0.status, soldAt: $0.sale?.date, year: year)
+            }
+        }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Ledger.calendar
@@ -130,7 +172,7 @@ private struct LedgerCSV: FileDocument {
 
         rows = [["商品名", "販売先", "状態", "登録日時（日本時間）", "仕入れ値（円）", "出品価格（円）",
                  "売却日時（日本時間）", "売価（円）", "手数料率（%）", "手数料（円）", "配送方法",
-                 "送料（円）", "梱包費（円）", "利益（円）"]] + items.map { item in
+                 "送料（円）", "梱包費（円）", "利益（円）", "手数料の扱い"]] + exportItems.map { item in
             let sale = item.recordedSale
             return [
                 Ledger.spreadsheetText(item.name),
@@ -145,6 +187,7 @@ private struct LedgerCSV: FileDocument {
                 sale.map { String($0.shipping) } ?? "",
                 sale.map { String($0.packing) } ?? "",
                 item.sale.map { String($0.profit) } ?? "",
+                sale?.rounding == .estimatedDown && sale?.actualFee == nil ? "概算" : "",
             ]
         }
     }

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  allowsActiveItem, changeText, csvData, daysInStock, feeRuleFor, freeActiveItemLimit, itemName, longUnsoldDays,
+  allowsActiveItem, changeText, csvData, daysInStock, estimatedFee, feeRuleFor, freeActiveItemLimit,
+  includesInYearExport, itemName, longUnsoldDays,
   minimumSaleYen, officialFees,
-  monthlySellThrough, monthlyTotals, periodSummary, planForEntitlement, rate, roundHalfAwayFromZero,
-  roundTenthsPercent, sale, shareText, spreadsheetText, yearlyTotals, yen,
+  monthlySellThrough, monthlyTotals, periodSummary, periodTitle, planForEntitlement, rate, roundHalfAwayFromZero,
+  roundTenthsPercent, sale, sampleShipping, shareText, spreadsheetText, yearlyMonthlyTotals, yearlyTotals, yen,
 } from './ledger.mjs';
 
 const record = (overrides = {}) => sale({
@@ -48,6 +49,25 @@ test('shipping uses the selected sample, then the edited preset, then a manual c
   assert.equal(adjusted.profit, 1000);
 });
 
+test('shipping presets provide five named domestic delivery estimates', () => {
+  const expected = { nekopos: 210, yuPacketPost: 215, yuPacketPostMini: 180, compactParcel: 450, parcel60: 750 };
+  for (const [method, cost] of Object.entries(expected)) {
+    assert.equal(sampleShipping[method], cost);
+    assert.equal(record({ method }).shipping, cost);
+  }
+  assert.equal(record({ method: 'none' }).shipping, 0);
+});
+
+test('fee estimates floor fractional yen without pretending an unknown rate is zero', () => {
+  for (const [market, price, expected] of [['yahoo', 319, 15], ['mercari', 319, 31]]) {
+    const [rule] = officialFees[market];
+    assert.equal(estimatedFee(price, rule), expected);
+    assert.equal(record({ price, feeRate: rule.rate, rounding: 'estimatedDown' }).fee, expected);
+    assert.equal(record({ price, feeRate: rule.rate, rounding: 'estimatedDown', actualFee: 0 }).fee, 0);
+  }
+  assert.equal(estimatedFee(319, officialFees.rakuma[0]), null);
+});
+
 test('monthly totals include local midnight and exclude the next month across years', () => {
   const sales = [
     record({ date: new Date('2026-11-30T14:59:59.999Z') }),
@@ -56,13 +76,13 @@ test('monthly totals include local midnight and exclude the next month across ye
     record({ date: new Date('2026-12-31T15:00:00.000Z') }),
   ];
   assert.deepEqual(monthlyTotals(sales, new Date('2026-12-15T00:00:00Z')), {
-    sales: 4000, fees: 300, shipping: 200, profit: 1900,
+    sales: 4000, fees: 300, shipping: 200, cost: 1600, packing: 0, profit: 1900, count: 2,
   });
   assert.deepEqual(monthlyTotals(sales, new Date('2027-01-01T00:00:00+09:00')), {
-    sales: 2000, fees: 200, shipping: 200, profit: 800,
+    sales: 2000, fees: 200, shipping: 200, cost: 800, packing: 0, profit: 800, count: 1,
   });
   assert.deepEqual(monthlyTotals(sales, new Date('2027-02-01T00:00:00+09:00')), {
-    sales: 0, fees: 0, shipping: 0, profit: 0,
+    sales: 0, fees: 0, shipping: 0, cost: 0, packing: 0, profit: 0, count: 0,
   });
 });
 
@@ -75,13 +95,51 @@ test('yearly totals use Japan New Year, with 12 buckets and signed monthly profi
     record({ date: new Date('2026-12-31T15:00:00.000Z') }),
   ];
   assert.deepEqual(yearlyTotals(sales, 2026), {
-    total: { sales: 5000, fees: 500, shipping: 900, profit: 1200 },
+    total: { sales: 5000, fees: 500, shipping: 900, cost: 2400, packing: 0, profit: 1200, count: 3 },
     monthlyProfit: [800, -400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 800],
   });
   assert.deepEqual(yearlyTotals(sales, 2024), {
-    total: { sales: 0, fees: 0, shipping: 0, profit: 0 },
+    total: { sales: 0, fees: 0, shipping: 0, cost: 0, packing: 0, profit: 0, count: 0 },
     monthlyProfit: Array(12).fill(0),
   });
+});
+
+test('twelve monthly rows reconcile every annual field and include zero-sales months', () => {
+  const sales = [
+    record({ date: new Date('2025-12-31T15:00:00Z'), packing: 30 }),
+    record({ date: new Date('2026-12-31T14:59:59Z'), packing: 50, cost: 700 }),
+    record({ date: new Date('2026-02-02T00:00:00Z'), status: 'returned' }),
+  ];
+  const months = yearlyMonthlyTotals(sales, 2026);
+  assert.equal(months.length, 12);
+  assert.deepEqual(months[0], { sales: 2000, fees: 200, shipping: 200, cost: 800, packing: 30, profit: 770, count: 1 });
+  assert.ok(Object.values(months[1]).every((value) => value === 0));
+  assert.equal(months[11].packing, 50);
+  const sum = Object.fromEntries(Object.keys(months[0]).map((key) => [
+    key, months.reduce((total, month) => total + month[key], 0),
+  ]));
+  assert.deepEqual(sum, yearlyTotals(sales, 2026).total);
+  assert.deepEqual(sum, { sales: 4000, fees: 400, shipping: 400, cost: 1500, packing: 80, profit: 1620, count: 2 });
+});
+
+test('year export includes only sold transactions within both JST boundaries', () => {
+  const start = new Date('2025-12-31T15:00:00.000Z');
+  const end = new Date('2026-12-31T15:00:00.000Z');
+  for (const [date, included] of [[new Date(+start - 1), false], [start, true], [new Date(+end - 1), true], [end, false], [null, false]]) {
+    assert.equal(includesInYearExport('sold', date, 2026), included);
+  }
+  for (const status of ['inStock', 'listed', 'cancelled', 'returned']) {
+    assert.equal(includesInYearExport(status, start, 2026), false);
+  }
+});
+
+test('home period title follows the JST month and year across New Year', () => {
+  const newYear = new Date('2026-12-31T15:00:00Z');
+  const previousYear = new Date(+newYear - 1);
+  assert.equal(periodTitle('month', previousYear), '12月の利益');
+  assert.equal(periodTitle('year', previousYear), '2026年の利益');
+  assert.equal(periodTitle('month', newYear), '1月の利益');
+  assert.equal(periodTitle('year', newYear), '2027年の利益');
 });
 
 test('CSV uses a UTF-8 BOM, CRLF records and quoted Japanese text, including empty cells', () => {

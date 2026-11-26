@@ -11,8 +11,10 @@
 
 | 日本語表示名 | 商品ID | 期間 | 日本の価格 |
 | --- | --- | --- | --- |
-| プロ月額 | `app.furimaledger.pro.monthly` | 1か月 | 480円（仮） |
-| プロ年額 | `app.furimaledger.pro.yearly` | 1年 | 4,800円（仮） |
+| プロ月額 | `app.furimaledger.pro.monthly` | 1か月 | 未確定 |
+| プロ年額 | `app.furimaledger.pro.yearly` | 1年 | 未確定 |
+
+ローカル試験価格は `Subscriptions.storekit` に記載しています。
 
 App Store Connectで「フリマ台帳 プロ」購読グループを作り、同じ機能を提供する2商品を同じサービスレベルに設定します。日本語の表示名・説明、販売地域、確定価格、審査用スクリーンショットを登録し、年額に2週間の無料体験を設定します。説明文の無料体験と実際の対象地域・期間を一致させます。[購読ガイド](https://developer.apple.com/help/app-store-connect/manage-subscriptions/offer-auto-renewable-subscriptions/) · [審査への提出](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/)
 

@@ -35,13 +35,17 @@ struct CustomMarketplaceEditor: View {
                     DatePicker("適用開始日", selection: $effectiveDate, displayedComponents: .date)
                         .environment(\.timeZone, Ledger.calendar.timeZone)
                 }
-                Section("送料の初期値（円）") {
+                Section {
                     ForEach(ShippingMethod.allCases) { method in
                         let key = method.rawValue
                         YenField(title: method.title, value: Binding(
                             get: { costs[key] ?? "" }, set: { costs[key] = $0 }
                         ))
                     }
+                } header: {
+                    Text("送料の初期値（円）")
+                } footer: {
+                    Text("空欄の場合は初期値を使います。")
                 }
                 if let notice { Text(notice).foregroundStyle(.red) }
             } else {
@@ -67,8 +71,10 @@ struct CustomMarketplaceEditor: View {
         }
         var presets: [String: Int] = [:]
         for method in ShippingMethod.allCases {
-            guard let cost = Ledger.yen(costs[method.rawValue] ?? "") else {
-                notice = "各配送方法の送料を円単位で入力してください。"
+            let input = costs[method.rawValue] ?? ""
+            if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            guard let cost = Ledger.yen(input) else {
+                notice = "送料は0円以上の整数で入力してください。"
                 return
             }
             presets[method.rawValue] = cost
