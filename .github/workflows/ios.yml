@@ -1,0 +1,30 @@
+name: iOS simulator build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build for iOS Simulator without signing
+        run: >
+          xcodebuild
+          -project FurimaLedger.xcodeproj
+          -scheme FurimaLedger
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath tmp/DerivedData
+          CODE_SIGNING_ALLOWED=NO
+          build

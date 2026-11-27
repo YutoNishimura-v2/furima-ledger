@@ -1,0 +1,142 @@
+name: iOS screenshots
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'Sources/**'
+      - 'Config/**'
+      - 'UITests/**'
+      - 'project.yml'
+      - 'Subscriptions.storekit'
+      - '.github/workflows/screenshots.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: furima-screenshots
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Generate project and choose an iPhone
+        id: simulator
+        run: |
+          git check-ignore --quiet --no-index -- tmp/refs/example.png
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          mkdir -p tmp
+          xcrun simctl list devices available -j > tmp/simulators.json
+          udid=$(python3 - <<'PY'
+          import json
+          import re
+
+          with open("tmp/simulators.json") as file:
+              runtimes = json.load(file)["devices"]
+          candidates = []
+          for runtime, devices in runtimes.items():
+              version = re.search(r"\.iOS-([0-9-]+)$", runtime)
+              if not version:
+                  continue
+              release = tuple(map(int, version[1].split("-")))
+              for device in devices:
+                  if device["isAvailable"] and device["name"].startswith("iPhone"):
+                      candidates.append((release, device["name"].endswith(" Pro"), device["name"], device["udid"]))
+          if not candidates:
+              raise SystemExit("No available iPhone simulator")
+          print(max(candidates)[-1])
+          PY
+          )
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi \
+            --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
+            --batteryState unplugged --batteryLevel 100
+
+      - name: Build and capture screenshots
+        env:
+          SIMULATOR: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild test -project FurimaLedger.xcodeproj -scheme FurimaLedger \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath tmp/DerivedData \
+            -resultBundlePath tmp/Screenshots.xcresult -parallel-testing-enabled NO \
+            -only-testing:FurimaLedgerScreenshots CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee tmp/xcodebuild-screenshots.log
+        shell: bash
+
+      - name: Prepare the screenshot branch
+        run: |
+          xcrun xcresulttool export attachments --path tmp/Screenshots.xcresult --output-path tmp/attachments
+          python3 - <<'PY'
+          import json
+          import re
+          import shutil
+          from pathlib import Path
+
+          attachments = Path("tmp/attachments")
+          output = Path("tmp/ci-shots")
+          output.mkdir()
+          screens = [
+              ("home", "ホーム"),
+              ("item-entry", "商品を追加"),
+              ("mark-as-sold", "売却を記録"),
+              ("inventory-aging", "長期在庫"),
+              ("yearly-chart", "年間集計"),
+              ("paywall", "プロプラン"),
+          ]
+          manifest = json.loads((attachments / "manifest.json").read_text(encoding="utf-8"))
+          entries = [entry for test in manifest for entry in test["attachments"]]
+          index = ["# フリマ台帳の画面", "", "| 画面 | ライト | ダーク |", "| --- | --- | --- |"]
+          for screen, title in screens:
+              links = []
+              for theme in ("light", "dark"):
+                  name = f"{theme}-{screen}"
+                  matches = [
+                      attachments / entry["exportedFileName"]
+                      for entry in entries
+                      if re.match(rf"^{re.escape(name)}(?:[_.]|$)", entry["suggestedHumanReadableName"])
+                      and entry["exportedFileName"].lower().endswith(".png")
+                  ]
+                  if len(matches) != 1:
+                      raise SystemExit(f"Expected one PNG for {name}, got {len(matches)}")
+                  with matches[0].open("rb") as file:
+                      if file.read(8) != b"\x89PNG\r\n\x1a\n":
+                          raise SystemExit(f"Invalid PNG for {name}")
+                  shutil.copyfile(matches[0], output / f"{name}.png")
+                  links.append(f"![{title}・{'ライト' if theme == 'light' else 'ダーク'}]({name}.png)")
+              index.append(f"| {title} | {' | '.join(links)} |")
+          (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+          PY
+
+      - name: Publish the orphan branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd tmp/ci-shots
+          git init --initial-branch=ci-shots
+          git add -- *.png index.md
+          git -c user.name=github-actions -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Update iOS screenshots (${GITHUB_SHA:0:12})"
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          export CI_SHOTS_HTTP_HEADER="Authorization: Basic $auth"
+          git --config-env=http.extraHeader=CI_SHOTS_HTTP_HEADER push --force \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-shots
+
+      - name: Retain the XCTest build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-screenshots
+          path: tmp/xcodebuild-screenshots.log
+          if-no-files-found: ignore
