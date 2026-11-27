@@ -6,7 +6,7 @@ import {
 } from './ledger.mjs';
 import {
   readAppStoreDescription, readAppStoreScreenshotInputs, readBenchmarkDoc, readLedgerSwiftSources,
-  readLocalStoreKitCatalog, readScreenshotSources,
+  readLocalStoreKitCatalog, readPreviewHtmlPages, readScreenshotSources,
 } from '../test/helpers/screenshot-sources.mjs';
 
 test('demo seeding unwraps every failable Sale and reports an invalid fixture before recording', () => {
@@ -252,48 +252,66 @@ test('report paywall leads with annual totals and CSV', () => {
   assert.match(paywall, /let equivalent = yearlyPrice \/ 12/u);
   assert.match(paywall, /equivalent\.formatted\(yearlyProduct\.priceFormatStyle\)/u);
   assert.match(paywall, /private func demoPrice[\s\S]+?guard isDemo, let value = ProcessInfo\.processInfo\.environment/u);
-  assert.match(paywall, /yearlyPrice < monthlyPrice \* 12/u);
+  assert.match(paywall, /let twelveMonthlyPayments = monthlyPrice \* 12/u);
+  assert.match(paywall, /guard yearlyPrice < twelveMonthlyPayments else \{ return equivalentText \}/u);
+  assert.match(paywall, /\(twelveMonthlyPayments - yearlyPrice\) \/ twelveMonthlyPayments/u);
   const description = readAppStoreDescription();
   for (const label of ['梱包費', '利益率', '売上に占める割合', '月別・年別', '前月・前年']) {
     assert.ok(description.includes(label), label);
   }
 });
 
-test('the local StoreKit catalog identifies its prices as test prices', () => {
-  const catalog = readLocalStoreKitCatalog();
-  assert.doesNotMatch(catalog, /仮の値/u);
-  const offers = JSON.parse(catalog).subscriptionGroups.flatMap(group => group.subscriptions);
+test('the Japanese StoreKit catalog has the confirmed auto-renewing prices', () => {
+  const catalog = JSON.parse(readLocalStoreKitCatalog());
+  assert.equal(catalog.settings._storefront, 'JPN');
+  assert.deepEqual(catalog.products, []);
+  assert.deepEqual(catalog.nonRenewingSubscriptions, []);
+  assert.equal(catalog.subscriptionGroups.length, 1);
+  const offers = catalog.subscriptionGroups[0].subscriptions;
   assert.equal(offers.length, 2);
-  for (const offer of offers) {
-    assert.match(offer.referenceName, /試験用/u);
-    for (const localization of offer.localizations) {
-      assert.match(localization.displayName, /仮/u);
-      assert.match(localization.description, /試験用/u);
-    }
+  for (const [interval, period, price, name] of [
+    ['monthly', 'P1M', '480', 'プロ月額'],
+    ['yearly', 'P1Y', '4800', 'プロ年額'],
+  ]) {
+    const offer = offers.find(({ productID }) => productID === 'app.furimaledger.pro.' + interval);
+    assert.ok(offer, interval);
+    assert.equal(offer.type, 'RecurringSubscription');
+    assert.equal(offer.recurringSubscriptionPeriod, period);
+    assert.equal(offer.displayPrice, price);
+    assert.equal(offer.localizations.find(({ locale }) => locale === 'ja')?.displayName, name);
   }
-});
 
-test('all purchase prices, including the monthly equivalent, are explicitly provisional', () => {
-  assert.match(paywall, /private let priceNote = "（仮）"/u);
-  assert.match(paywall, /Text\("\\\(price\) \/ \\\(offer\.interval\)\\\(priceNote\)"\)/u);
-  const equivalents = paywall.match(/return "月あたり約[^"\n]+"/gu);
-  assert.equal(equivalents.length, 2);
-  for (const equivalent of equivalents) assert.match(equivalent, /\\\(formatted\)\\\(priceNote\)/u);
-  assert.match(paywall, /let pricePerInterval = "\\\(price\) \/ \\\(selected\.interval\)\\\(priceNote\)"/u);
-  assert.match(paywall, /無料期間が終わると\\\(pricePerInterval\)で自動更新/u);
+  const monthlyPrice = Number(offers.find(({ recurringSubscriptionPeriod }) => recurringSubscriptionPeriod === 'P1M').displayPrice);
+  const yearlyPrice = Number(offers.find(({ recurringSubscriptionPeriod }) => recurringSubscriptionPeriod === 'P1Y').displayPrice);
+  const yen = new Intl.NumberFormat('ja-JP');
+  const monthlyTotal = monthlyPrice * 12;
+  const saving = Math.round((monthlyTotal - yearlyPrice) / monthlyTotal * 100);
+  const listedPrices = `月額${yen.format(monthlyPrice)}円、年額${yen.format(yearlyPrice)}円`;
+  const discount = `約${saving}%お得`;
+  const description = readAppStoreDescription();
+  const { copy } = readAppStoreScreenshotInputs();
+  for (const text of [description, copy]) {
+    assert.ok(text.includes(listedPrices));
+    assert.ok(text.includes(discount));
+  }
+  assert.ok(description.includes(`12か月分（${yen.format(monthlyTotal)}円）`));
+
+  const preview = readPreviewHtmlPages()['paywall.html'];
+  assert.ok(preview.includes(`¥${yen.format(monthlyPrice)} / 月`));
+  assert.ok(preview.includes(`¥${yen.format(yearlyPrice)} / 年`));
+  assert.ok(preview.includes(discount));
 });
 
 test('the store keyword budget and screenshot copy are ready for review', () => {
-  const { metadata, copy, uiTests } = readAppStoreScreenshotInputs();
+  const { metadata, copy } = readAppStoreScreenshotInputs();
   const keywordCount = [...metadata.searchTerms].length;
   assert.ok(keywordCount >= 80 && keywordCount <= 100, keywordCount);
   const captions = [...copy.matchAll(/^## \d+\. [^\n]+\r?\n- \*\*見出し\*\*: \S[^\n]*\r?\n- \*\*サブコピー\*\*: \S/gmu)];
   assert.ok(captions.length >= 5);
-  assert.doesNotMatch(uiTests, /"仮の値"/u);
 });
 
 test('paywall states the charge at confirmation outside the trial branch', () => {
-  assert.match(paywall, /if selected == \.yearly && hasYearlyTrial \{\s*return "[^"]*無料期間が終わると[^"]*" \+ cancellation\s*\}\s*return "購入確定時に\\\(price\)\\\(priceNote\)がApple Accountに請求され、\\\(pricePerInterval\)で自動更新されます。" \+ cancellation/u);
+  assert.match(paywall, /if selected == \.yearly && hasYearlyTrial \{\s*return "[^"]*無料期間が終わると[^"]*" \+ cancellation\s*\}\s*return "購入確定時に\\\(price\)がApple Accountに請求され、\\\(pricePerInterval\)で自動更新されます。" \+ cancellation/u);
 });
 
 test('Swift message strings contain Japanese recovery actions and no raw error text', () => {

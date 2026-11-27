@@ -92,7 +92,7 @@ struct PaywallView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(offer.title).font(.headline)
                     if let price = displayPrice(for: offer) {
-                        Text("\(price) / \(offer.interval)\(priceNote)")
+                        Text("\(price) / \(offer.interval)")
                             .foregroundStyle(.secondary)
                         if offer == .yearly {
                             if let yearlySavingsText {
@@ -134,19 +134,20 @@ struct PaywallView: View {
             equivalent.formatted(.currency(code: "JPY").locale(Locale(identifier: "ja_JP")))
         }
         let monthlyPrice = products[SubscriptionOffer.monthly.id]?.price ?? demoPrice(for: .monthly)
-        if let monthlyPrice, yearlyPrice < monthlyPrice * 12 {
-            return "月あたり約\(formatted)\(priceNote)・月額プラン12か月分よりお得"
-        }
-        return "月あたり約\(formatted)\(priceNote)"
+        let equivalentText = "月あたり約\(formatted)"
+        guard let monthlyPrice else { return equivalentText }
+        let twelveMonthlyPayments = monthlyPrice * 12
+        guard yearlyPrice < twelveMonthlyPayments else { return equivalentText }
+
+        let savings = (twelveMonthlyPayments - yearlyPrice) / twelveMonthlyPayments
+        let discount = savings.formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: "ja_JP")))
+        return "\(equivalentText)・月額プラン12か月分より約\(discount)お得"
     }
 
     private func demoPrice(for offer: SubscriptionOffer) -> Decimal? {
         guard isDemo, let value = ProcessInfo.processInfo.environment[offer.id].flatMap(Int.init) else { return nil }
         return Decimal(value)
     }
-
-    // Keep all displayed prices provisional until the owner confirms the launch prices.
-    private let priceNote = "（仮）"
 
     private func displayPrice(for offer: SubscriptionOffer) -> String? {
         if isDemo {
@@ -166,11 +167,11 @@ struct PaywallView: View {
         guard let price = displayPrice(for: selected) else {
             return "サブスクリプションは自動更新されます。" + cancellation
         }
-        let pricePerInterval = "\(price) / \(selected.interval)\(priceNote)"
+        let pricePerInterval = "\(price) / \(selected.interval)"
         if selected == .yearly && hasYearlyTrial {
             return "無料期間が終わると\(pricePerInterval)で自動更新され、Apple Accountに請求されます。" + cancellation
         }
-        return "購入確定時に\(price)\(priceNote)がApple Accountに請求され、\(pricePerInterval)で自動更新されます。" + cancellation
+        return "購入確定時に\(price)がApple Accountに請求され、\(pricePerInterval)で自動更新されます。" + cancellation
     }
 
     private func loadProducts() async {

@@ -16,6 +16,14 @@ const screens = [
   ['paywall.html', 'paywall-390.png'],
 ];
 
+const requestedPage = process.argv[2];
+const selectedScreens = requestedPage
+  ? screens.filter(([htmlName]) => htmlName === requestedPage)
+  : screens;
+if (selectedScreens.length === 0) {
+  throw new Error(`Unknown preview page: ${requestedPage}`);
+}
+
 function findBrowser() {
   const candidates = [
     process.env.PREVIEW_BROWSER,
@@ -38,7 +46,7 @@ mkdirSync(tmpRoot, { recursive: true });
 const userDataDir = mkdtempSync(join(tmpRoot, 'preview-chrome-'));
 
 try {
-  for (const [htmlName, pngName] of screens) {
+  for (const [htmlName, pngName] of selectedScreens) {
     const htmlPath = join(scriptDir, htmlName);
     const pngPath = join(outDir, pngName);
     const url = pathToFileURL(htmlPath).href;
@@ -57,7 +65,7 @@ try {
         `--screenshot=${pngPath}`,
         url,
       ],
-      { stdio: 'pipe' },
+      { stdio: 'pipe', windowsHide: true },
     );
     const bytes = readFileSync(pngPath);
     const size = statSync(pngPath).size;
