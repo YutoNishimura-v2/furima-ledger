@@ -43,7 +43,7 @@ final class ScreenshotTests: XCTestCase {
         let name = app.textFields["商品名"]
         let expectsNamedSale = name.exists
         if expectsNamedSale {
-            tap(name)
+            name.tap()
             name.typeText("本")
         }
         let price = app.textFields["売価（円）"]
@@ -51,13 +51,13 @@ final class ScreenshotTests: XCTestCase {
         price.typeText("300")
         let fee = app.textFields["実際の手数料（円）"]
         if fee.exists {
-            tap(fee)
+            fee.tap()
             fee.typeText("30")
         }
         tap(app.navigationBars["売却を記録"].buttons["完了"])
         let expectedLabel = expectsNamedSale ? "本、売却済み" : "商品名なし、売却済み"
         let sale = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", expectedLabel)).firstMatch
-        XCTAssertTrue(sale.waitForExistence(timeout: 5))
+        XCTAssertTrue(sale.exists || sale.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime - started, 20)
     }
 
@@ -108,15 +108,33 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
         tap(app.buttons["inventory-plan"])
-        let renewal = app.staticTexts["paywall-renewal-terms"]
-        XCTAssertTrue(renewal.waitForExistence(timeout: 8))
-        XCTAssertTrue(renewal.label.contains("自動更新"))
+        let paywall = app.navigationBars["フリマ台帳 プロ"]
+        XCTAssertTrue(paywall.waitForExistence(timeout: 8), app.debugDescription)
+        // Form footers can be loaded on scroll and exposed without the Text view's identifier.
+        let renewal = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND (identifier == %@ OR label CONTAINS %@)",
+            "自動更新", "paywall-renewal-terms", "設定の「サブスクリプション」で解約してください。"
+        )).firstMatch
+        let appFrame = app.frame
+        let viewport = appFrame.divided(atDistance: paywall.frame.maxY - appFrame.minY, from: .minYEdge).remainder
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        for _ in 0..<4 {
+            if renewal.exists {
+                let frame = renewal.frame
+                if !frame.isEmpty && viewport.contains(frame) { break }
+            }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(renewal.waitForExistence(timeout: 8), app.debugDescription)
+        let renewalFrame = renewal.frame
+        XCTAssertTrue(!renewalFrame.isEmpty && viewport.contains(renewalFrame), "Renewal terms must be fully visible")
         capture("paywall", theme: theme, when: renewal)
     }
 
     @MainActor
     private func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing control: \(element)")
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 8), "Missing control: \(element)")
         element.tap()
     }
 
