@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 const checks = new URL('../../checks/', import.meta.url).href;
 const repositoryInputs = new Map([
   [new URL('screenshot-demo.test.mjs', checks).href, ['../test/helpers/screenshot-sources.mjs']],
+  [new URL('preview.test.mjs', checks).href, ['../test/helpers/screenshot-sources.mjs']],
   [new URL('app-store.test.mjs', checks).href, [
     '../docs/app-store/metadata.ja.json',
     '../test/helpers/icon-sources.mjs',

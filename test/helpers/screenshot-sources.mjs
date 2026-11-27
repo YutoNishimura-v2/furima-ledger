@@ -29,3 +29,15 @@ export function readAppStoreDescription() {
 export function readLocalStoreKitCatalog() {
   return readFileSync(new URL('../../Subscriptions.storekit', import.meta.url), 'utf8');
 }
+
+export function readPreviewHtmlPages() {
+  const previewDir = new URL('../../tools/preview/', import.meta.url);
+  return Object.fromEntries(readdirSync(previewDir)
+    .filter((entry) => entry.endsWith('.html'))
+    .sort()
+    .map((entry) => [entry, readFileSync(new URL(entry, previewDir), 'utf8')]));
+}
+
+export function readPreviewReadme() {
+  return readFileSync(new URL('../../docs/preview/README.md', import.meta.url), 'utf8');
+}
