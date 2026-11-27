@@ -166,6 +166,14 @@ test('every run step before failure handling tees output under tmp/ci-logs/ with
   assert.match(buildStep.run, /xcodebuild[\s\S]+\| tee tmp\/ci-logs\/02-build\.log tmp\/xcodebuild-screenshots\.log/u);
 });
 
+test('simulator setup keeps the battery status bar override using a supported state', () => {
+  const simulatorStep = steps.find((step) => step.id === 'simulator');
+  assert.ok(simulatorStep, 'Expected simulator setup step');
+  const run = simulatorStep.run.replaceAll(/\\\n\s*/gu, ' ');
+  const override = run.split('\n').find((line) => line.includes('simctl status_bar'));
+  assert.match(override ?? '', /\bstatus_bar\s+"\$udid"\s+override\b.*--batteryState discharging\s+--batteryLevel 100\b/u);
+});
+
 test('success preparation writes index.md starting with 成功 and commit SHA and keeps all six screens', () => {
   const prepareStep = steps.find((step) => step.name === 'Prepare the screenshot branch');
   assert.ok(prepareStep, 'Expected Prepare the screenshot branch step');
