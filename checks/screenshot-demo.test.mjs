@@ -403,8 +403,9 @@ test('month end shows one profit amount with the selected month deductions insid
 });
 
 test('recent shipping is an explicit choice sourced from one confirmed, same-market sale', () => {
-  assert.match(saleEditor, /item\.marketplaceKey == market && item\.statusKey == sold &&\s*\(item\.isSample == nil \|\| item\.isSample == false\) && item\.shippingWasEntered == true/u);
-  assert.match(saleEditor, /sortBy: \[SortDescriptor\(\\\.soldAt, order: \.reverse\)[^\n]*\]\s*\)\s*request\.fetchLimit = 1/u);
+  assert.match(saleEditor, /let predicate = #Predicate<Item> \{ item in\s*\(item\.marketplaceKey == market && item\.statusKey == sold\) &&\s*\(\(item\.isSample == nil \|\| item\.isSample == false\) && item\.shippingWasEntered == true\)/u);
+  assert.match(saleEditor, /let sortBy = \[\s*SortDescriptor\(\\Item\.soldAt, order: \.reverse\),\s*SortDescriptor\(\\Item\.createdAt, order: \.reverse\),\s*\]/u);
+  assert.match(saleEditor, /var request = FetchDescriptor<Item>\(predicate: predicate, sortBy: sortBy\)\s*request\.fetchLimit = 1[\s\S]+?try context\.fetch\(request\)\.first/u);
   assert.match(saleEditor, /if original == nil, shipping\.isEmpty, let recentShipping \{\s*Button\("前回の送料[\s\S]+?method = recentShipping\.method\s*shippingOverride = String\(recentShipping\.amount\)/u);
   assert.match(saleEditor, /if original == nil \|\| sale\.shipping != original\?\.shipping \{\s*target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
   assert.match(saleEditor, /let recordedMethod = Item\.shippingMethod\(method, for: sale\.shipping\)\s*target\.record\(sale, method: recordedMethod\)/u);

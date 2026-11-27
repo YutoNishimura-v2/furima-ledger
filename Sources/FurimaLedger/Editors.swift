@@ -280,13 +280,15 @@ struct SaleEditor: View {
         guard original == nil else { return }
         let market = marketplaceKey
         let sold = ItemStatus.sold.rawValue
-        var request = FetchDescriptor<Item>(
-            predicate: #Predicate { item in
-                item.marketplaceKey == market && item.statusKey == sold &&
-                    (item.isSample == nil || item.isSample == false) && item.shippingWasEntered == true
-            },
-            sortBy: [SortDescriptor(\.soldAt, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)]
-        )
+        let predicate = #Predicate<Item> { item in
+            (item.marketplaceKey == market && item.statusKey == sold) &&
+                ((item.isSample == nil || item.isSample == false) && item.shippingWasEntered == true)
+        }
+        let sortBy = [
+            SortDescriptor(\Item.soldAt, order: .reverse),
+            SortDescriptor(\Item.createdAt, order: .reverse),
+        ]
+        var request = FetchDescriptor<Item>(predicate: predicate, sortBy: sortBy)
         request.fetchLimit = 1
         do {
             lastShipping = nil
