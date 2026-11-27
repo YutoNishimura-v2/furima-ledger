@@ -9,7 +9,7 @@ struct ItemPhoto: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
-            guard let source = CGImageSourceCreateWithURL(file.file, nil),
+            guard let source = CGImageSourceCreateWithURL(file.file as CFURL, nil),
                   let image = thumbnail(from: source, maxPixels: 960),
                   let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.8) else {
                 throw CocoaError(.fileReadCorruptFile)
