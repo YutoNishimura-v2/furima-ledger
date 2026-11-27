@@ -10,6 +10,7 @@ on:
       - 'project.yml'
       - 'Subscriptions.storekit'
       - '.github/workflows/screenshots.yml'
+      - '.github/scripts/**'
   workflow_dispatch:
 
 permissions:
@@ -25,19 +26,25 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Generate project and choose an iPhone
         id: simulator
+        shell: bash
         run: |
+          mkdir -p tmp/ci-logs
+          set -eo pipefail
+          bash -eo pipefail <<'STEP' 2>&1 | tee tmp/ci-logs/01-simulator.log
           git check-ignore --quiet --no-index -- tmp/refs/example.png
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
           mkdir -p tmp
           xcrun simctl list devices available -j > tmp/simulators.json
-          udid=$(python3 - <<'PY'
+          python3 - <<'PY' > tmp/sim-udid.txt
           import json
           import re
 
@@ -56,36 +63,47 @@ jobs:
               raise SystemExit("No available iPhone simulator")
           print(max(candidates)[-1])
           PY
-          )
+          udid=$(cat tmp/sim-udid.txt)
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl bootstatus "$udid" -b
           xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi \
             --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
             --batteryState unplugged --batteryLevel 100
+          STEP
 
       - name: Build and capture screenshots
+        id: build
+        shell: bash
         env:
           SIMULATOR: ${{ steps.simulator.outputs.udid }}
         run: |
+          mkdir -p tmp/ci-logs
+          set -eo pipefail
           xcodebuild test -project FurimaLedger.xcodeproj -scheme FurimaLedger \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath tmp/DerivedData \
             -resultBundlePath tmp/Screenshots.xcresult -parallel-testing-enabled NO \
             -only-testing:FurimaLedgerScreenshots CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee tmp/xcodebuild-screenshots.log
-        shell: bash
+            2>&1 | tee tmp/ci-logs/02-build.log tmp/xcodebuild-screenshots.log
 
       - name: Prepare the screenshot branch
+        id: prepare
+        shell: bash
         run: |
+          mkdir -p tmp/ci-logs
+          set -eo pipefail
+          bash -eo pipefail <<'STEP' 2>&1 | tee tmp/ci-logs/03-prepare.log
+          rm -rf tmp/attachments tmp/ci-shots
           xcrun xcresulttool export attachments --path tmp/Screenshots.xcresult --output-path tmp/attachments
           python3 - <<'PY'
           import json
+          import os
           import re
           import shutil
           from pathlib import Path
 
           attachments = Path("tmp/attachments")
           output = Path("tmp/ci-shots")
-          output.mkdir()
+          output.mkdir(parents=True, exist_ok=True)
           screens = [
               ("home", "ホーム"),
               ("item-entry", "商品を追加"),
@@ -96,7 +114,15 @@ jobs:
           ]
           manifest = json.loads((attachments / "manifest.json").read_text(encoding="utf-8"))
           entries = [entry for test in manifest for entry in test["attachments"]]
-          index = ["# フリマ台帳の画面", "", "| 画面 | ライト | ダーク |", "| --- | --- | --- |"]
+          sha = os.environ["GITHUB_SHA"]
+          index = [
+              f"成功 {sha}",
+              "",
+              "# フリマ台帳の画面",
+              "",
+              "| 画面 | ライト | ダーク |",
+              "| --- | --- | --- |",
+          ]
           for screen, title in screens:
               links = []
               for theme in ("light", "dark"):
@@ -117,21 +143,19 @@ jobs:
               index.append(f"| {title} | {' | '.join(links)} |")
           (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
           PY
+          STEP
 
       - name: Publish the orphan branch
+        id: publish
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd tmp/ci-shots
-          git init --initial-branch=ci-shots
-          git add -- *.png index.md
-          git -c user.name=github-actions -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m "Update iOS screenshots (${GITHUB_SHA:0:12})"
-          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')
-          echo "::add-mask::$auth"
-          export CI_SHOTS_HTTP_HEADER="Authorization: Basic $auth"
-          git --config-env=http.extraHeader=CI_SHOTS_HTTP_HEADER push --force \
-            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-shots
+          mkdir -p tmp/ci-logs
+          set -eo pipefail
+          bash .github/scripts/publish-ci-shots.sh \
+            "Update iOS screenshots (${GITHUB_SHA:0:12})" \
+            tmp/ci-logs/04-publish.log
 
       - name: Retain the XCTest build log
         if: always()
@@ -140,3 +164,90 @@ jobs:
           name: xcodebuild-screenshots
           path: tmp/xcodebuild-screenshots.log
           if-no-files-found: ignore
+
+      - name: Publish failure log to ci-shots
+        if: failure()
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIMULATOR_OUTCOME: ${{ steps.simulator.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          set -eo pipefail
+          rm -rf tmp/ci-shots
+          mkdir -p tmp/ci-shots tmp/ci-logs
+          python3 - <<'PY'
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+
+          log_dir = Path("tmp/ci-logs")
+          output = Path("tmp/ci-shots")
+          output.mkdir(parents=True, exist_ok=True)
+
+          sha = os.environ.get("GITHUB_SHA", "unknown")
+          server_url = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          run_url = f"{server_url}/{repo}/actions/runs/{run_id}"
+
+          step_outcomes = [
+              ("Generate project and choose an iPhone", os.environ.get("SIMULATOR_OUTCOME", "")),
+              ("Build and capture screenshots", os.environ.get("BUILD_OUTCOME", "")),
+              ("Prepare the screenshot branch", os.environ.get("PREPARE_OUTCOME", "")),
+              ("Publish the orphan branch", os.environ.get("PUBLISH_OUTCOME", "")),
+          ]
+          failed_steps = [name for name, outcome in step_outcomes if outcome == "failure"]
+          failed_step_text = ", ".join(failed_steps) if failed_steps else "unknown"
+
+          error_pattern = re.compile(
+              r"(?:error:|\*\* BUILD FAILED \*\*|Testing failed|Spec validation|❌|No available iPhone simulator|xcodegen.*(?:fail|invalid|unable|not found|missing|unknown))",
+              re.IGNORECASE,
+          )
+
+          logs = sorted(log_dir.glob("*.log"))
+          error_lines = []
+          log_sections = []
+
+          for log_path in logs:
+              txt_name = f"{log_path.stem}.txt"
+              shutil.copyfile(log_path, output / txt_name)
+              content = log_path.read_text(encoding="utf-8", errors="replace")
+              lines = content.splitlines()
+              for line in lines:
+                  if error_pattern.search(line):
+                      error_lines.append(f"[{log_path.name}] {line}")
+              tail = "\n".join(lines[-150:])
+              fence = "````" if "```" in tail else "```"
+              log_sections.append(
+                  f"### {log_path.name} ([{txt_name}]({txt_name}))\n\n{fence}text\n{tail}\n{fence}"
+              )
+
+          lines_out = [
+              f"失敗 {sha}",
+              "",
+              f"- Run: {run_url}",
+              f"- Failed step: {failed_step_text}",
+              "",
+              "## Error lines",
+              "",
+          ]
+          if error_lines:
+              error_block = "\n".join(error_lines)
+              fence = "````" if "```" in error_block else "```"
+              lines_out.extend([f"{fence}text", error_block, fence])
+          else:
+              lines_out.append("_No matching error lines found._")
+
+          lines_out.extend(["", "## Step logs (last 150 lines each)", ""])
+          if log_sections:
+              lines_out.extend(log_sections)
+          else:
+              lines_out.append("_No step logs were recorded under tmp/ci-logs/._")
+
+          (output / "index.md").write_text("\n".join(lines_out) + "\n", encoding="utf-8")
+          PY
+          bash .github/scripts/publish-ci-shots.sh "Update iOS failure log (${GITHUB_SHA:0:12})"

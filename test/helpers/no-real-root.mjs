@@ -10,6 +10,7 @@ const repositoryInputs = new Map([
     '../test/helpers/icon-sources.mjs',
   ]],
   [new URL('publication-allowlist.test.mjs', checks).href, ['../test/helpers/publication-sources.mjs']],
+  [new URL('screenshots-workflow.test.mjs', checks).href, ['../test/helpers/workflow-sources.mjs']],
 ]);
 const builtins = new Set(['node:test', 'node:assert/strict']);
 registerHooks({
