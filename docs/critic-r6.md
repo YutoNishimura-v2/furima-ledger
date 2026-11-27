@@ -146,3 +146,19 @@
 | **V2（AX 時の切れ・重なりゼロ）** | `Sources/FurimaLedger/HomeView.swift:53-65, 477-487, 504-515` | `売上＋利益率` の `HStack`、`BreakdownRow` の `HStack`、`SummaryMetricCard` の `.lineLimit(1)` が AX 文字サイズで切れる・潰れる懸念（**推測**）。 |
 | **P5 / 仮価格明記** | `Sources/FurimaLedger/PaywallView.swift:126-141`、`Subscriptions.storekit:27-28, 53-54` | `yearlySavingsText` が計算した月額換算額に `priceNote`（`（仮の値）`）を付けず、`Subscriptions.storekit` の `displayName`/`description` にも試験表記がない。 |
 | **W1 / W2（実物比較・アイコン選定）** | `docs/icon/candidates.md:1-11`、`project.yml:25-46`、`UITests/ScreenshotTests.swift:65-113` | アプリアイコン3案が未選定のまま `AppIcon` 未配線、CI スクリーンショット未取得のため比較対象との実画像比較が未完了（**推測**）。 |
+
+## 対応
+
+| 順位 | 状況 | 根拠 |
+| --- | --- | --- |
+| 1. 仮価格の表示 | 直した | 購入画面の各プラン、年額の月額換算、請求・更新条件に「仮」を表示。金額は従来どおり。ローカル購入シートの商品名と説明も試験向けに表示。 `Sources/FurimaLedger/PaywallView.swift:95`、`Sources/FurimaLedger/PaywallView.swift:126`、`Sources/FurimaLedger/PaywallView.swift:149`、`Subscriptions.storekit:27`、`checks/screenshot-demo.test.mjs:276` |
+| 1. ストアの文案と撮影条件 | 直した | 検索キーワード95文字、画像6枚分の見出しとコピー。撮影テストは自動更新の文言を確認。 `docs/app-store/metadata.ja.json:4`、`docs/app-store/screenshots.ja.md:5`、`UITests/ScreenshotTests.swift:113`、`checks/screenshot-demo.test.mjs:286` |
+| 1. 本番提出設定 | 見送り | 本人による本番価格とアイコンの決定、および法務ページの公開URLの確定が必要。StoreKitの試験用・仮表示は現段階で必要。画像の撮影と提出ビルドの検証はXcode環境で行う。 |
+| 2. 売却入力 | 直した | 利益を画面上部に固定し、販売先・仕入れ値・梱包費を主要入力欄に配置。在庫からの売却でも販売先と仕入れ値を修正可能。国内配送5種を旧プリセットより先に表示。 `Sources/FurimaLedger/Editors.swift:332`、`Sources/FurimaLedger/Editors.swift:436`、`Sources/LedgerDomain/Ledger.swift:40`、`checks/screenshot-demo.test.mjs:88`、`checks/screenshot-demo.test.mjs:197` |
+| 2. 料率未確定の販売先の概算 | 見送り | 根拠となる料率が未確定のため、取引画面の手数料を入力する。 |
+| 3. 在庫と取引進行 | 直した | 一覧に出品価格と販売先を表示。発送待ち・評価待ちは無料枠30件に含め、月次・年次集計と売却済みCSVは売却完了から対象にする。在庫画面で24時間後の通知を1件だけ予約・取消できる。 `Sources/LedgerDomain/Ledger.swift:17`、`Sources/FurimaLedger/Editors.swift:132`、`Sources/FurimaLedger/HomeView.swift:364`、`Sources/FurimaLedger/HomeView.swift:420`、`checks/screenshot-demo.test.mjs:342` |
+| 4. ホームの情報量・費用の定義 | 次回 | |
+| 5. 無料・プロ比較とデモの手数料 | 次回 | |
+| 6. 大きな文字サイズと読み上げ | 次回 | |
+
+WindowsではNodeでソースと集計境界を検査。iOSの画面、通知の許可と配信、StoreKitの購入シートはXcode環境での確認が必要。

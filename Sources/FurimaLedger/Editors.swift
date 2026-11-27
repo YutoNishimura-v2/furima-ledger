@@ -54,7 +54,9 @@ struct ItemEditor: View {
                 }
             }
             Picker("状態", selection: $status) {
-                ForEach([ItemStatus.inStock, .listed, .sold], id: \.self) { Text($0.title).tag($0) }
+                ForEach([ItemStatus.inStock, .listed, .awaitingShipment, .awaitingRating, .sold], id: \.self) {
+                    Text($0.title).tag($0)
+                }
             }
             Section("商品写真（任意）") {
                 ItemThumbnail(data: photoData)
@@ -127,10 +129,15 @@ struct ItemEditor: View {
             notice = "商品名と、円単位の仕入れ値・出品価格を入力してください。"
             return
         }
-        if item == nil, status != .sold {
+        if status.isActive, item?.status.isActive != true {
             let stock = ItemStatus.inStock.rawValue
             let listed = ItemStatus.listed.rawValue
-            let active = FetchDescriptor<Item>(predicate: #Predicate { $0.statusKey == stock || $0.statusKey == listed })
+            let shipping = ItemStatus.awaitingShipment.rawValue
+            let rating = ItemStatus.awaitingRating.rawValue
+            let active = FetchDescriptor<Item>(predicate: #Predicate {
+                ($0.isSample == nil || $0.isSample == false) &&
+                    ($0.statusKey == stock || $0.statusKey == listed || $0.statusKey == shipping || $0.statusKey == rating)
+            })
             guard let activeCount = try? context.fetchCount(active) else {
                 notice = saveError
                 return
@@ -204,6 +211,7 @@ struct SaleEditor: View {
         _actualFee = State(initialValue: sale?.actualFee.map { String($0) } ?? "")
         _shippingOverride = State(initialValue: sale.map { String($0.shipping) })
         _packing = State(initialValue: sale.flatMap { $0.packing > 0 ? String($0.packing) : nil } ?? "")
+        _purchase = State(initialValue: item.map { String($0.purchaseCost) } ?? "")
         _date = State(initialValue: sale?.date ?? .now)
     }
 
@@ -299,7 +307,7 @@ struct SaleEditor: View {
               packing.isEmpty || Ledger.yen(packing) != nil,
               actualFee.isEmpty || Ledger.yen(actualFee) != nil,
               original == nil || feeRate.isEmpty || Ledger.rate(feeRate) != nil,
-              item != nil || purchase.isEmpty || Ledger.yen(purchase) != nil else { return nil }
+              let cost = purchase.isEmpty && item == nil ? 0 : Ledger.yen(purchase) else { return nil }
         let effectiveFrom = if let original {
             original.feeRate == appliedRate ? original.effectiveFrom : nil
         } else {
@@ -307,7 +315,7 @@ struct SaleEditor: View {
         }
         return Sale(date: date, price: price, feeRate: appliedRate, method: method,
                     presetCost: presetCost, manualCost: shippingOverride.flatMap { Ledger.yen($0) },
-                    cost: item?.purchaseCost ?? Ledger.yen(purchase) ?? 0,
+                    cost: cost,
                     packing: Ledger.yen(packing) ?? 0,
                     rounding: usesFeeEstimate ? .estimatedDown : rounding, effectiveFrom: effectiveFrom,
                     actualFee: Ledger.yen(actualFee), restoring: original != nil)
@@ -322,10 +330,24 @@ struct SaleEditor: View {
                     TextField("商品名", text: $name)
                 }
                 YenField(title: "売価（円）", value: $price)
-                if let item {
-                    LabeledContent("仕入れ値（円）", value: yenText(item.purchaseCost))
+                YenField(title: "仕入れ値（円）", value: $purchase)
+                if original != nil {
+                    LabeledContent("販売先", value: defaults.marketplaceTitle(for: marketplaceKey))
                 } else {
-                    YenField(title: "仕入れ値（円）", value: $purchase)
+                    Picker("販売先", selection: $marketplaceKey) {
+                        ForEach(Marketplace.allCases) { Text($0.title).tag($0.rawValue) }
+                        if subscriptions.plan.allowsProFeatures {
+                            ForEach(defaults.customMarketplaces ?? []) { Text($0.name).tag($0.id) }
+                        }
+                        if Marketplace(rawValue: marketplaceKey) == nil,
+                           !subscriptions.plan.allowsProFeatures || customMarketplace == nil {
+                            Text(defaults.marketplaceTitle(for: marketplaceKey)).tag(marketplaceKey)
+                        }
+                    }
+                    .onChange(of: marketplaceKey) {
+                        actualFee = ""
+                        usesEstimatedFee = false
+                    }
                 }
                 Picker("配送方法", selection: Binding(get: { method }, set: { option in
                     method = option
@@ -341,6 +363,7 @@ struct SaleEditor: View {
                         }
                     }
                 }
+                YenField(title: "梱包費（任意・円）", value: $packing)
                 shippingField
                 if requiresActualFee {
                     YenField(title: "実際の手数料（円）", value: $actualFee)
@@ -373,15 +396,7 @@ struct SaleEditor: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            DisclosureGroup("\(defaults.marketplaceTitle(for: marketplaceKey))・日付・費用") {
-                if item == nil {
-                    Picker("販売先", selection: $marketplaceKey) {
-                        ForEach(Marketplace.allCases) { Text($0.title).tag($0.rawValue) }
-                        if subscriptions.plan.allowsProFeatures {
-                            ForEach(defaults.customMarketplaces ?? []) { Text($0.name).tag($0.id) }
-                        }
-                    }
-                }
+            DisclosureGroup("売却日・手数料の設定") {
                 DatePicker("売却日", selection: $date, in: ...Date.now, displayedComponents: .date)
                     .environment(\.timeZone, Ledger.calendar.timeZone)
                 if original != nil {
@@ -390,10 +405,9 @@ struct SaleEditor: View {
                 if !requiresActualFee {
                     YenField(title: "実際の手数料（任意）", value: $actualFee)
                 }
-                YenField(title: "梱包費（任意・円）", value: $packing)
             }
             if let sale {
-                DisclosureGroup {
+                DisclosureGroup("利益の内訳") {
                     Text(feeDescription(sale)).font(.footnote)
                     LabeledContent("手数料", value: yenText(sale.fee))
                     let presetSuffix = (shippingOverride == nil || shipping.isEmpty)
@@ -401,8 +415,6 @@ struct SaleEditor: View {
                     LabeledContent("送料", value: "\(yenText(sale.shipping))\(presetSuffix)")
                     LabeledContent("仕入れ値", value: yenText(sale.cost))
                     LabeledContent("梱包費", value: yenText(sale.packing))
-                } label: {
-                    ProfitAmount(title: "利益", amount: sale.profit)
                 }
             }
             if let notice { Text(notice).foregroundStyle(.red) }
@@ -419,6 +431,16 @@ struct SaleEditor: View {
                         Button("取引取消を記録", role: .destructive) { reverse(.cancelled) }
                         Button("返品を記録", role: .destructive) { reverse(.returned) }
                     }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let sale {
+                ProfitAmount(title: "利益", amount: sale.profit)
+                    .accessibilityIdentifier("sale-profit-preview")
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.regularMaterial)
             }
         }
         .navigationTitle(original != nil ? "売却内容を修正" : "売却を記録")
@@ -462,8 +484,8 @@ struct SaleEditor: View {
             notice = "商品名を入力してください。"
             return
         }
-        guard Marketplace(rawValue: marketplaceKey) != nil || item?.modelContext != nil ||
-                existingItem?.marketplaceKey == marketplaceKey || subscriptions.plan.allowsProFeatures else {
+        guard Marketplace(rawValue: marketplaceKey) != nil || item?.marketplaceKey == marketplaceKey ||
+                (subscriptions.plan.allowsProFeatures && customMarketplace != nil) else {
             notice = "販売先を選び直してください。"
             return
         }
@@ -488,12 +510,12 @@ struct SaleEditor: View {
                     listingPrice: item?.listingPrice ?? sale.price, marketplaceKey: marketplaceKey, status: .sold)
         if let item, target !== item {
             target.name = item.name
-            target.purchaseCost = item.purchaseCost
             target.listingPrice = item.listingPrice
-            target.marketplaceKey = marketplaceKey
             target.photoData = item.photoData
         }
         if original != nil, let enteredName { target.name = enteredName }
+        target.purchaseCost = sale.cost
+        target.marketplaceKey = marketplaceKey
         let recordedMethod = Item.shippingMethod(method, for: sale.shipping)
         target.record(sale, method: recordedMethod)
         if original == nil || sale.shipping != original?.shipping {

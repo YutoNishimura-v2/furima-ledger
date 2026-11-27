@@ -2,6 +2,7 @@ import LedgerDomain
 import OSLog
 import SwiftData
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 @MainActor
@@ -293,13 +294,20 @@ struct HomeView: View {
     }
 }
 
+@MainActor
 private struct InventoryView: View {
     @Environment(SubscriptionStore.self) private var subscriptions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Defaults.storageKey) private var defaultsData = Data()
     @Query(sort: \Item.createdAt) private var items: [Item]
     @State private var onlyLongUnsold = false
     @State private var showingPaywall = false
     @State private var searchText = ""
+    @State private var reminderScheduled = false
+    @State private var updatingReminder = false
+    @State private var reminderNotice: String?
+    private let reminderID = "inventory-review"
     let edit: (Item) -> Void
     let sell: (Item) -> Void
     let add: () -> Void
@@ -310,6 +318,7 @@ private struct InventoryView: View {
             : AnyLayout(HStackLayout())
         TimelineView(.everyMinute) { timeline in
             let date = timeline.date
+            let defaults = Defaults(data: defaultsData)
             let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let activeItems = items.filter { $0.isSample != true && $0.status.isActive }
             let agedIDs = Set(activeItems.filter { daysInStock($0, asOf: date) > Ledger.longUnsoldDays }.map(\.persistentModelID))
@@ -352,8 +361,12 @@ private struct InventoryView: View {
                                     ItemThumbnail(data: item.photoData)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.name).font(.headline)
-                                        Text("在庫\(daysInStock(item, asOf: date))日")
+                                        Text("出品 \(yenText(item.listingPrice)) ・ \(defaults.marketplaceTitle(for: item.marketplaceKey))")
                                             .font(.subheadline)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                        Text("\(item.status.title) ・ 在庫\(daysInStock(item, asOf: date))日")
+                                            .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
@@ -362,7 +375,7 @@ private struct InventoryView: View {
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.primary)
-                            .accessibilityLabel(Text("\(item.ledgerRowLabel)、在庫\(daysInStock(item, asOf: date))日"))
+                            .accessibilityLabel(Text("\(item.name)、\(item.status.title)、出品価格\(yenText(item.listingPrice))、\(defaults.marketplaceTitle(for: item.marketplaceKey))、在庫\(daysInStock(item, asOf: date))日"))
                             Button { sell(item) } label: {
                                 Text("売却").fontWeight(.semibold)
                                     .frame(minWidth: 44, minHeight: 44)
@@ -373,7 +386,15 @@ private struct InventoryView: View {
                         }
                     }
                 } header: {
-                    Text("在庫・出品中 \(rows.count)件")
+                    Text("取引完了前 \(rows.count)件")
+                }
+                Section("在庫の見直し通知") {
+                    Button(reminderScheduled ? "見直し通知を取り消す" : "24時間後に知らせる") {
+                        updatingReminder = true
+                        Task { await updateReminder() }
+                    }
+                    .disabled(updatingReminder || (!reminderScheduled && activeItems.isEmpty))
+                    if let reminderNotice { Text(reminderNotice).font(.footnote) }
                 }
             }
         }
@@ -388,6 +409,39 @@ private struct InventoryView: View {
             }
         }
         .sheet(isPresented: $showingPaywall) { PaywallView() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !updatingReminder else { return }
+            let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+            guard !Task.isCancelled, !updatingReminder else { return }
+            reminderScheduled = requests.contains { $0.identifier == reminderID }
+        }
+    }
+
+    private func updateReminder() async {
+        defer { updatingReminder = false }
+        reminderNotice = nil
+        let center = UNUserNotificationCenter.current()
+        if reminderScheduled {
+            center.removePendingNotificationRequests(withIdentifiers: [reminderID])
+            reminderScheduled = false
+            return
+        }
+        do {
+            guard try await center.requestAuthorization(options: [.alert, .sound]) else {
+                reminderNotice = "通知が許可されていません。設定でフリマ台帳の通知を許可してください。"
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "在庫を見直す"
+            content.body = "出品中の商品や発送・評価待ちの取引を確認しましょう。"
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 24 * 60 * 60, repeats: false)
+            try await center.add(UNNotificationRequest(identifier: reminderID, content: content, trigger: trigger))
+            reminderScheduled = true
+            reminderNotice = "24時間後の通知を設定しました。"
+        } catch {
+            reminderNotice = "通知を設定できませんでした。もう一度お試しください。"
+        }
     }
 
     private func daysInStock(_ item: Item, asOf date: Date) -> Int {

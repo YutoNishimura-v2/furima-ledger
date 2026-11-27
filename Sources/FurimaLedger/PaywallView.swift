@@ -27,7 +27,7 @@ struct PaywallView: View {
                     Section {
                         Text(fromAnnualReport ? "年間集計・CSV書き出し" : "商品を上限なく登録")
                             .font(.title2.weight(.semibold))
-                        Text("無料は在庫・出品中あわせて\(Plan.freeActiveItemLimit)件まで")
+                        Text("無料は取引完了前の商品を\(Plan.freeActiveItemLimit)件まで登録")
                             .foregroundStyle(.secondary)
                         Text("在庫登録の上限なし、年次CSV、利益ウィジェット")
                             .font(.subheadline.weight(.semibold))
@@ -135,9 +135,9 @@ struct PaywallView: View {
         }
         let monthlyPrice = products[SubscriptionOffer.monthly.id]?.price ?? demoPrice(for: .monthly)
         if let monthlyPrice, yearlyPrice < monthlyPrice * 12 {
-            return "月あたり約\(formatted)・月額プラン12か月分よりお得"
+            return "月あたり約\(formatted)\(priceNote)・月額プラン12か月分よりお得"
         }
-        return "月あたり約\(formatted)"
+        return "月あたり約\(formatted)\(priceNote)"
     }
 
     private func demoPrice(for offer: SubscriptionOffer) -> Decimal? {
@@ -145,12 +145,8 @@ struct PaywallView: View {
         return Decimal(value)
     }
 
-    private var priceNote: String {
-        #if DEBUG
-        if isDemo || ProcessInfo.processInfo.environment["FURIMA_LOCAL_STOREKIT"] == "1" { return "（仮の値）" }
-        #endif
-        return ""
-    }
+    // Keep all displayed prices provisional until the owner confirms the launch prices.
+    private let priceNote = "（仮）"
 
     private func displayPrice(for offer: SubscriptionOffer) -> String? {
         if isDemo {

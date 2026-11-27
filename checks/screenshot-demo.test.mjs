@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { minimumSaleYen, officialFees, sampleShipping } from './ledger.mjs';
 import {
-  readAppStoreDescription, readBenchmarkDoc, readLedgerSwiftSources, readLocalStoreKitCatalog, readScreenshotSources,
+  allowsActiveItem, freeActiveItemLimit, includesInYearExport, minimumSaleYen,
+  monthlyTotals, officialFees, sampleShipping, yearlyTotals,
+} from './ledger.mjs';
+import {
+  readAppStoreDescription, readAppStoreScreenshotInputs, readBenchmarkDoc, readLedgerSwiftSources,
+  readLocalStoreKitCatalog, readScreenshotSources,
 } from '../test/helpers/screenshot-sources.mjs';
 
 test('demo seeding unwraps every failable Sale and reports an invalid fixture before recording', () => {
@@ -88,7 +92,12 @@ test('quick and inventory sale entry keep core inputs in the primary section', (
   const [primary] = saleEditor.split('DisclosureGroup(');
   assert.match(primary, /TextField\("商品名", text: \$name\)/u);
   assert.match(primary, /YenField\(title: "売価（円）"/u);
-  assert.match(primary, /YenField\(title: "仕入れ値（円）"/u);
+  assert.match(primary, /YenField\(title: "売価（円）", value: \$price\)\s*YenField\(title: "仕入れ値（円）", value: \$purchase\)/u);
+  assert.match(primary, /if original != nil \{\s*LabeledContent\("販売先"[\s\S]*?\} else \{\s*Picker\("販売先"/u);
+  assert.match(primary, /YenField\(title: "梱包費（任意・円）", value: \$packing\)/u);
+  assert.match(saleEditor, /_purchase = State\(initialValue: item\.map \{ String\(\$0\.purchaseCost\) \}/u);
+  assert.match(saleEditor, /let cost = purchase\.isEmpty && item == nil \? 0 : Ledger\.yen\(purchase\)[\s\S]+?cost: cost,/u);
+  assert.match(saleEditor, /target\.purchaseCost = sale\.cost\s*target\.marketplaceKey = marketplaceKey\s*let recordedMethod/u);
   assert.match(primary, /Picker\("配送方法"[\s\S]+?method = option\s*shippingOverride = nil/u);
   assert.match(saleEditor, /YenField\(title: "送料（円）", value: Binding\(get: \{ shipping \}, set: \{ shippingOverride = \$0 \}\)\)/u);
   assert.match(primary, /shippingField\s*if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"/u);
@@ -99,6 +108,13 @@ test('quick and inventory sale entry keep core inputs in the primary section', (
 test('Swift delivery presets match the checked domestic prices', () => {
   const { domain } = readScreenshotSources();
   const methods = domain.split('public enum ShippingMethod:')[1].split('public enum Plan')[0];
+  const order = methods.split('public var id:')[0].match(/^\s*case .+$/gmu)
+    .flatMap(line => line.trim().slice(5).split(/,\s*/u));
+  assert.deepEqual(order, [
+    'nekopos', 'yuPacketPost', 'yuPacketPostMini', 'compactParcel', 'parcel60',
+    'none', 'other', 'small', 'parcel',
+  ]);
+  assert.match(saleEditor, /Picker\("配送方法"[\s\S]+?ForEach\(ShippingMethod\.allCases\)/u);
   for (const [method, cost] of Object.entries(sampleShipping)) {
     if (method === 'none' || method === 'other') continue;
     assert.match(methods, new RegExp(`case \\.${method}: ${cost}\\b`, 'u'));
@@ -178,8 +194,9 @@ test('home empty state shows one sentence and one add button when there are no s
   assert.match(emptyBranch, /\.accessibilityIdentifier\("売れた"\)/u);
 });
 
-test('the sale profit preview folds its individual deductions', () => {
-  assert.match(saleEditor, /if let sale \{\s*DisclosureGroup \{\s*Text\(feeDescription\(sale\)\)[\s\S]+?LabeledContent\("手数料"[\s\S]+?LabeledContent\("送料"[\s\S]+?LabeledContent\("仕入れ値"[\s\S]+?\} label: \{\s*ProfitAmount\(title: "利益", amount: sale\.profit\)/u);
+test('the sale profit preview is pinned at the top and deductions stay folded', () => {
+  assert.match(saleEditor, /if let sale \{\s*DisclosureGroup\("利益の内訳"\) \{\s*Text\(feeDescription\(sale\)\)[\s\S]+?LabeledContent\("手数料"[\s\S]+?LabeledContent\("送料"[\s\S]+?LabeledContent\("仕入れ値"/u);
+  assert.match(saleEditor, /\.safeAreaInset\(edge: \.top, spacing: 0\) \{\s*if let sale \{\s*ProfitAmount\(title: "利益", amount: sale\.profit\)/u);
 });
 
 test('both reversal actions save the new state and aggregation consumes sold records', () => {
@@ -247,7 +264,32 @@ test('the local StoreKit catalog identifies its prices as test prices', () => {
   assert.doesNotMatch(catalog, /仮の値/u);
   const offers = JSON.parse(catalog).subscriptionGroups.flatMap(group => group.subscriptions);
   assert.equal(offers.length, 2);
-  for (const offer of offers) assert.match(offer.referenceName, /試験用/u);
+  for (const offer of offers) {
+    assert.match(offer.referenceName, /試験用/u);
+    for (const localization of offer.localizations) {
+      assert.match(localization.displayName, /仮/u);
+      assert.match(localization.description, /試験用/u);
+    }
+  }
+});
+
+test('all purchase prices, including the monthly equivalent, are explicitly provisional', () => {
+  assert.match(paywall, /private let priceNote = "（仮）"/u);
+  assert.match(paywall, /Text\("\\\(price\) \/ \\\(offer\.interval\)\\\(priceNote\)"\)/u);
+  const equivalents = paywall.match(/return "月あたり約[^"\n]+"/gu);
+  assert.equal(equivalents.length, 2);
+  for (const equivalent of equivalents) assert.match(equivalent, /\\\(formatted\)\\\(priceNote\)/u);
+  assert.match(paywall, /let pricePerInterval = "\\\(price\) \/ \\\(selected\.interval\)\\\(priceNote\)"/u);
+  assert.match(paywall, /無料期間が終わると\\\(pricePerInterval\)で自動更新/u);
+});
+
+test('the store keyword budget and screenshot copy are ready for review', () => {
+  const { metadata, copy, uiTests } = readAppStoreScreenshotInputs();
+  const keywordCount = [...metadata.searchTerms].length;
+  assert.ok(keywordCount >= 80 && keywordCount <= 100, keywordCount);
+  const captions = [...copy.matchAll(/^## \d+\. [^\n]+\r?\n- \*\*見出し\*\*: \S[^\n]*\r?\n- \*\*サブコピー\*\*: \S/gmu)];
+  assert.ok(captions.length >= 5);
+  assert.doesNotMatch(uiTests, /"仮の値"/u);
 });
 
 test('paywall states the charge at confirmation outside the trial branch', () => {
@@ -295,6 +337,40 @@ test('active inventory can be searched by name and sold directly from the matchi
   assert.match(home, /let rows = activeItems\.filter[\s\S]+?item\.name\.localizedStandardContains\(term\)/u);
   assert.match(home, /ForEach\(rows\)[\s\S]+?Button \{ sell\(item\) \} label:/u);
   assert.match(home, /\.searchable\(text: \$searchText, prompt: "商品名で検索"\)/u);
+});
+
+test('inventory rows show listing price and marketplace and offer a cancellable local reminder', () => {
+  const inventory = home.split('struct InventoryView: View')[1];
+  assert.match(inventory, /Text\("出品 \\\(yenText\(item\.listingPrice\)\)[^"]+\\\(defaults\.marketplaceTitle\(for: item\.marketplaceKey\)\)"\)/u);
+  assert.match(inventory, /Button\(reminderScheduled \? "見直し通知を取り消す" : "24時間後に知らせる"\) \{\s*updatingReminder = true\s*Task \{ await updateReminder\(\) \}/u);
+  assert.match(inventory, /let center = UNUserNotificationCenter\.current\(\)[\s\S]+?center\.removePendingNotificationRequests\(withIdentifiers: \[reminderID\]\)[\s\S]+?guard try await center\.requestAuthorization[\s\S]+?UNTimeIntervalNotificationTrigger\(timeInterval: 24 \* 60 \* 60, repeats: false\)[\s\S]+?try await center\.add\(UNNotificationRequest\(identifier: reminderID, content: content, trigger: trigger\)\)/u);
+});
+
+test('shipment and rating states consume quota but stay outside completed sale totals and export', () => {
+  const domain = swift['LedgerDomain/Ledger.swift'];
+  const statusSource = domain.split('public enum ItemStatus:')[1].split('public enum ShippingMethod:')[0];
+  const activeCases = statusSource.match(/case ([.\w, ]+): true/u)[1].split(', ').map(value => value.slice(1));
+  assert.deepEqual(activeCases, ['inStock', 'listed', 'awaitingShipment', 'awaitingRating']);
+  assert.match(editors, /Picker\("状態", selection: \$status\) \{\s*ForEach\(\[ItemStatus\.inStock, \.listed, \.awaitingShipment, \.awaitingRating, \.sold\]/u);
+  assert.match(editors, /status\.isActive, item\?\.status\.isActive != true/u);
+  for (const [index, binding] of ['stock', 'listed', 'shipping', 'rating'].entries()) {
+    assert.ok(editors.includes('let ' + binding + ' = ItemStatus.' + activeCases[index] + '.rawValue'));
+    assert.ok(editors.includes('$0.statusKey == ' + binding));
+  }
+  assert.match(editors, /context\.fetchCount\(active\)[\s\S]+?allowsActiveItem\(activeCount: activeCount\)/u);
+  assert.match(domain, new RegExp('freeActiveItemLimit = ' + freeActiveItemLimit + '\\b'));
+  assert.match(domain, /case \.free: activeCount < Self\.freeActiveItemLimit/u);
+  const statuses = [...Array(28).fill('listed'), 'awaitingShipment', 'awaitingRating', 'sold', 'returned'];
+  const active = statuses.filter(status => activeCases.includes(status)).length;
+  assert.equal(active, 30);
+  assert.equal(allowsActiveItem('free', active - 1), true);
+  assert.equal(allowsActiveItem('free', active), false);
+
+  const date = new Date('2026-11-15T00:00:00+09:00');
+  const transactions = statuses.slice(-4).map(status => ({ status, date, price: 1000, fee: 100, shipping: 200, profit: 700 }));
+  assert.equal(monthlyTotals(transactions, date).profit, 700);
+  assert.equal(yearlyTotals(transactions, 2026).total.profit, 700);
+  assert.deepEqual(transactions.filter(({ status }) => includesInYearExport(status, date, 2026)).map(({ status }) => status), ['sold']);
 });
 
 test('the aging toggle counts all eligible active stock with the same threshold as the filter', () => {

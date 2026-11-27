@@ -15,14 +15,21 @@ public enum Marketplace: String, CaseIterable, Identifiable {
 }
 
 public enum ItemStatus: String, CaseIterable, Identifiable {
-    case inStock, listed, sold, cancelled, returned
+    case inStock, listed, awaitingShipment, awaitingRating, sold, cancelled, returned
 
-    public var isActive: Bool { self == .inStock || self == .listed }
+    public var isActive: Bool {
+        switch self {
+        case .inStock, .listed, .awaitingShipment, .awaitingRating: true
+        case .sold, .cancelled, .returned: false
+        }
+    }
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .inStock: "在庫"
         case .listed: "出品中"
+        case .awaitingShipment: "発送待ち"
+        case .awaitingRating: "評価待ち"
         case .sold: "売却済み"
         case .cancelled: "取引取消"
         case .returned: "返品済み"
@@ -31,8 +38,9 @@ public enum ItemStatus: String, CaseIterable, Identifiable {
 }
 
 public enum ShippingMethod: String, CaseIterable, Identifiable {
-    case small, parcel, none, other
     case nekopos, yuPacketPost, yuPacketPostMini, compactParcel, parcel60
+    case none, other
+    case small, parcel
 
     public var id: String { rawValue }
     public var title: String {

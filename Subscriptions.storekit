@@ -24,8 +24,8 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "商品登録の上限なし（月額）",
-              "displayName": "プロ月額",
+              "description": "商品登録の上限なし（月額・ローカル試験用）",
+              "displayName": "プロ月額（仮）",
               "locale": "ja"
             }
           ],
@@ -50,8 +50,8 @@
           },
           "localizations": [
             {
-              "description": "対象者は最初の14日間無料（年額）",
-              "displayName": "プロ年額",
+              "description": "対象者は最初の14日間無料（年額・ローカル試験用）",
+              "displayName": "プロ年額（仮）",
               "locale": "ja"
             }
           ],

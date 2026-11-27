@@ -13,10 +13,18 @@
     <span class="nav-btn nav-btn--bold">完了</span>
   </header>
 
+  <div style="background: var(--bg-nav); border-bottom: 0.5px solid var(--separator-nav); padding: 8px 16px;">
+    <div class="profit-block" style="padding: 2px 0; gap: 4px;">
+      <div class="profit-label">利益</div>
+      <div class="profit-value mono">+¥1,460</div>
+    </div>
+  </div>
+
   <main class="list">
     <section class="card">
       <div class="row">
-        <span class="row-title">帆布トート</span>
+        <span class="row-title">商品名</span>
+        <span class="field-value secondary">帆布トート</span>
       </div>
       <div class="row">
         <span class="row-title">売価（円）</span>
@@ -25,6 +33,15 @@
       <div class="row">
         <span class="row-title">仕入れ値（円）</span>
         <span class="field-value mono">500</span>
+      </div>
+      <div class="row">
+        <span class="row-title">販売先</span>
+        <span class="picker-value">
+          <span>メルカリ</span>
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="none" aria-hidden="true">
+            <path d="M2 5L5 2L8 5M2 9L5 12L8 9" stroke="rgba(60,60,67,0.45)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </span>
       </div>
       <div class="row">
         <span class="row-title">配送方法</span>
@@ -36,6 +53,10 @@
         </span>
       </div>
       <div class="row">
+        <span class="row-title">梱包費（任意・円）</span>
+        <span class="field-value mono secondary">0</span>
+      </div>
+      <div class="row">
         <span class="row-title">送料（円）</span>
         <span class="field-value mono">200</span>
       </div>
@@ -44,7 +65,7 @@
 
     <section class="card" style="margin-top: 18px;">
       <div class="row">
-        <span class="row-title">メルカリ・日付・費用</span>
+        <span class="row-title">売却日・手数料の設定</span>
         <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
           <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
         </svg>
@@ -53,10 +74,7 @@
 
     <section class="card">
       <div class="row">
-        <div class="profit-block" style="padding: 2px 0; gap: 4px;">
-          <div class="profit-label">利益</div>
-          <div class="profit-value mono">+¥1,460</div>
-        </div>
+        <span class="row-title">利益の内訳</span>
         <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
           <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
         </svg>

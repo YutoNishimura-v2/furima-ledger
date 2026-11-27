@@ -41,3 +41,11 @@ export function readPreviewHtmlPages() {
 export function readPreviewReadme() {
   return readFileSync(new URL('../../docs/preview/README.md', import.meta.url), 'utf8');
 }
+
+export function readAppStoreScreenshotInputs() {
+  return {
+    metadata: JSON.parse(readFileSync(new URL('../../docs/app-store/metadata.ja.json', import.meta.url), 'utf8')),
+    copy: readFileSync(new URL('../../docs/app-store/screenshots.ja.md', import.meta.url), 'utf8'),
+    uiTests: readFileSync(new URL('../../UITests/ScreenshotTests.swift', import.meta.url), 'utf8'),
+  };
+}

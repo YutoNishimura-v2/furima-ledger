@@ -84,7 +84,9 @@ final class ScreenshotTests: XCTestCase {
         let shipping = app.textFields["sale-shipping"]
         tap(shipping)
         shipping.typeText("200")
-        let preview = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "1,460")).firstMatch
+        let preview = app.descendants(matching: .any)["sale-profit-preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains("1,460"))
         capture("mark-as-sold", theme: theme, when: preview)
         tap(app.navigationBars["売却を記録"].buttons["完了"])
 
@@ -108,7 +110,7 @@ final class ScreenshotTests: XCTestCase {
         tap(app.buttons["inventory-plan"])
         let renewal = app.staticTexts["paywall-renewal-terms"]
         XCTAssertTrue(renewal.waitForExistence(timeout: 8))
-        XCTAssertTrue(renewal.label.contains("仮の値"))
+        XCTAssertTrue(renewal.label.contains("自動更新"))
         capture("paywall", theme: theme, when: renewal)
     }
 
