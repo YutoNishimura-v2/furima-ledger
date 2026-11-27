@@ -5,7 +5,7 @@ import {
   monthlyTotals, officialFees, sampleShipping, yearlyTotals,
 } from './ledger.mjs';
 import {
-  readAppStoreDescription, readAppStoreScreenshotInputs, readBenchmarkDoc, readLedgerSwiftSources,
+  readAppStoreDescription, readAppStoreReviewNotes, readAppStoreScreenshotInputs, readBenchmarkDoc, readLedgerSwiftSources,
   readLocalStoreKitCatalog, readPreviewHtmlPages, readScreenshotSources,
 } from '../test/helpers/screenshot-sources.mjs';
 
@@ -224,6 +224,23 @@ test('empty past months do not open a sale prefilled with today', () => {
 const year = swift['FurimaLedger/YearView.swift'];
 const paywall = swift['FurimaLedger/PaywallView.swift'];
 
+test('paywall closes the grid row and its helper before declaring the offer row', () => {
+  assert.match(paywall, /private func comparisonRow\([^\n]+\{\s*GridRow \{[^{}]*\r?\n {8}\}\r?\n {4}\}\s+private func offerRow/u);
+});
+
+test('the App Store listing describes the free annual report and both Pro restrictions', () => {
+  const description = readAppStoreDescription();
+  assert.match(description, /無料で[^。\n]*当年の年間集計とグラフを閲覧できます。/u);
+  assert.match(description, /プロプランでは[^。\n]*過去の年の集計、CSV共有/u);
+});
+
+test('App Review notes lead through the free report before opening the CSV paywall', () => {
+  const notes = readAppStoreReviewNotes();
+  assert.match(notes, /初回起動後[^。\n]*「売上を記録する」[^。\n]*当月のテスト取引/u);
+  assert.match(notes, /「年間集計・CSV」[^。\n]*購入前[^。\n]*当年の集計とグラフ[^。\n]*。[^。\n]*「書き出し」[^。\n]*「年間集計・CSVのプランを見る」/u);
+  assert.match(notes, /購入後[^。\n]*過去の年[^。\n]*CSVを書き出せます/u);
+});
+
 test('annual report renders twelve monthly totals and offers both export scopes', () => {
   const domain = swift['LedgerDomain/Ledger.swift'];
   assert.match(year, /else \{\s*Button\("年間集計・CSVのプランを見る"\) \{ showingPaywall = true \}/u);
@@ -245,7 +262,7 @@ test('CSV export includes packing cost column before profit', () => {
 
 test('report paywall leads with annual totals and CSV', () => {
   assert.match(year, /\.sheet\(isPresented: \$showingPaywall\) \{ PaywallView\(fromAnnualReport: true\) \}/u);
-  assert.match(paywall, /Section \{\s*Text\(fromAnnualReport \? "年間集計・CSV書き出し" : "商品を上限なく登録"\)/u);
+  assert.match(paywall, /Text\(fromAnnualReport \? "過去の年の集計・CSV書き出し" : "商品を上限なく登録"\)/u);
   assert.match(paywall, /Text\("在庫登録の上限なし、年次CSV、利益ウィジェット"\)/u);
   assert.match(paywall, /Text\(purchaseTitle\)\s*\.frame\(maxWidth: \.infinity, minHeight: 48\)\s*\}\s*\.buttonStyle\(\.borderedProminent\)/u);
   assert.match(paywall, /if offer == \.yearly \{\s*if let yearlySavingsText \{\s*Text\(yearlySavingsText\)/u);
@@ -259,6 +276,24 @@ test('report paywall leads with annual totals and CSV', () => {
   for (const label of ['梱包費', '利益率', '売上に占める割合', '月別・年別', '前月・前年']) {
     assert.ok(description.includes(label), label);
   }
+});
+
+test('annual access and the plan comparison distinguish this year from past years', () => {
+  assert.match(year, /let selectedYear = isPro && years\.contains\(year\) \? year : currentYear/u);
+  assert.match(year, /private func exportCSV[^{}]+\{\s*guard subscriptions\.plan\.allowsProFeatures else \{/u);
+  const preview = readPreviewHtmlPages()['paywall.html'];
+  assert.match(paywall, /comparisonRow\("年間集計", free: "当年", pro: "すべての年"\)/u);
+  assert.match(preview, /<th scope="row">年間集計<\/th><td>当年<\/td><td>すべての年<\/td>/u);
+});
+
+test('the sale preview uses the current Nekopos estimate and matching profit', () => {
+  const preview = readPreviewHtmlPages()['sale-entry.html'];
+  const shipping = sampleShipping.nekopos;
+  const profit = 2400 - 240 - 500 - shipping;
+  assert.ok(preview.includes('ネコポス・¥' + shipping + '（目安）'));
+  assert.ok(preview.includes('送料の初期値は¥' + shipping + '（目安）です。'));
+  assert.ok(preview.includes('class="field-value mono">' + shipping + '</span>'));
+  assert.ok(preview.includes('+¥' + profit.toLocaleString('ja-JP')));
 });
 
 test('the Japanese StoreKit catalog has the confirmed auto-renewing prices', () => {

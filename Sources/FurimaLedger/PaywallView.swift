@@ -25,18 +25,19 @@ struct PaywallView: View {
                     Text("プロプランに登録済み")
                 } else {
                     Section {
-                        Text(fromAnnualReport ? "年間集計・CSV書き出し" : "商品を上限なく登録")
-                            .font(.title2.weight(.semibold))
-                        Text("無料は取引完了前の商品を\(Plan.freeActiveItemLimit)件まで登録")
-                            .foregroundStyle(.secondary)
-                        Text("在庫登録の上限なし、年次CSV、利益ウィジェット")
-                            .font(.subheadline.weight(.semibold))
-                        Text("カスタム販売先も使えます。")
-                            .foregroundStyle(.secondary)
-                        if fromItemLimit {
-                            Text("無料プランの上限（\(Plan.freeActiveItemLimit)件）に達しました。")
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(fromAnnualReport ? "過去の年の集計・CSV書き出し" : "商品を上限なく登録")
+                                .font(.title2.weight(.semibold))
+                            Text("在庫登録の上限なし、年次CSV、利益ウィジェット")
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            if fromItemLimit {
+                                Text("無料プランの上限（\(Plan.freeActiveItemLimit)件）に達しました。")
+                                    .font(.subheadline)
+                            }
+                            planComparison
                         }
+                        .listRowSeparator(.hidden)
                     }
                     Section("プランを選ぶ") {
                         ForEach(SubscriptionOffer.allCases.reversed()) { offer in
@@ -50,6 +51,11 @@ struct PaywallView: View {
                         }
                     }
                     Section {
+                        if selected == .yearly && hasYearlyTrial {
+                            Text("無料期間中も設定から解約できます。")
+                                .font(.subheadline)
+                                .listRowSeparator(.hidden)
+                        }
                         Button {
                             guard let product = products[selected.id] else { return }
                             perform { try await purchase(product) }
@@ -84,6 +90,37 @@ struct PaywallView: View {
         .task(id: loadingAttempt) { await loadProducts() }
     }
 
+    private var planComparison: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                Text("機能")
+                Text("無料")
+                Text("プロ")
+            }
+            .fontWeight(.semibold)
+            Divider()
+            comparisonRow("取引完了前の商品", free: "\(Plan.freeActiveItemLimit)件まで", pro: "無制限")
+            comparisonRow("年間集計", free: "当年", pro: "すべての年")
+            comparisonRow("年次CSV")
+            comparisonRow("利益ウィジェット")
+            comparisonRow("カスタム販売先")
+        }
+        .font(.footnote)
+        .padding(.top, 4)
+    }
+
+    private func comparisonRow(_ feature: String, free: String = "対象外", pro: String = "利用可") -> some View {
+        GridRow {
+            Text(feature)
+            Text(free)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("\(feature)、無料 \(free)"))
+            Text(pro)
+                .fontWeight(.medium)
+                .accessibilityLabel(Text("\(feature)、プロ \(pro)"))
+        }
+    }
+
     private func offerRow(_ offer: SubscriptionOffer) -> some View {
         Button {
             selected = offer
@@ -91,9 +128,15 @@ struct PaywallView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(offer.title).font(.headline)
+                    if offer == .yearly {
+                        Text("おすすめ")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
                     if let price = displayPrice(for: offer) {
                         Text("\(price) / \(offer.interval)")
-                            .foregroundStyle(.secondary)
+                            .font(.title3.weight(.semibold))
+                            .monospacedDigit()
                         if offer == .yearly {
                             if let yearlySavingsText {
                                 Text(yearlySavingsText)
@@ -116,8 +159,16 @@ struct PaywallView: View {
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
+            .padding(12)
+            .background(Color.accentColor.opacity(selected == offer ? 0.10 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(selected == offer ? Color.accentColor : Color.secondary.opacity(0.25))
+            }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
         .foregroundStyle(.primary)
         .accessibilityAddTraits(selected == offer ? .isSelected : [])
         .disabled(busy)

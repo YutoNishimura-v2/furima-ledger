@@ -8,6 +8,7 @@ struct YearView: View {
     @Environment(SubscriptionStore.self) private var subscriptions
     @AppStorage(Defaults.storageKey) private var defaultsData = Data()
     @State private var year = Ledger.calendar.component(.year, from: .now)
+    @State private var showingMonths = true
     @State private var showingPaywall = false
     @State private var exportingCSV = false
     @State private var csvDocument: LedgerCSV?
@@ -18,12 +19,7 @@ struct YearView: View {
 
     var body: some View {
         List {
-            if subscriptions.plan.allowsProFeatures {
-                report
-            } else {
-                Button("年間集計・CSVのプランを見る") { showingPaywall = true }
-                    .frame(minHeight: 44)
-            }
+            report
         }
         .navigationTitle("年間集計")
         .navigationBarTitleDisplayMode(.inline)
@@ -42,25 +38,35 @@ struct YearView: View {
         let calendar = Ledger.calendar
         let currentYear = calendar.component(.year, from: .now)
         let years = Set(sales.map { calendar.component(.year, from: $0.date) }).union([currentYear])
-        let selectedYear = years.contains(year) ? year : currentYear
+        let isPro = subscriptions.plan.allowsProFeatures
+        let selectedYear = isPro && years.contains(year) ? year : currentYear
         let months = Ledger.yearlyMonthlyTotals(sales, year: selectedYear)
         let total = Totals.sum(months)
         let hasSales = total.count > 0
+        let margin = Ledger.shareText(Ledger.roundTenthsPercent(total.profit, of: total.sales))
         return Group {
-            Picker("集計年", selection: Binding(get: { selectedYear }, set: { year = $0 })) {
-                ForEach(years.sorted(by: >), id: \.self) {
-                    Text(verbatim: "\($0)年").tag($0)
+            if isPro {
+                Picker("集計年", selection: Binding(get: { selectedYear }, set: { year = $0 })) {
+                    ForEach(years.sorted(by: >), id: \.self) {
+                        Text(verbatim: "\($0)年").tag($0)
+                    }
                 }
+            } else {
+                LabeledContent("集計年", value: "\(selectedYear)年")
             }
             Section {
-                DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    ProfitAmount(title: "年間の利益", amount: total.profit)
                     LabeledContent("売上", value: yenText(total.sales))
+                    LabeledContent("利益率", value: margin)
+                    LabeledContent("件数", value: "\(total.count)件")
+                    LabeledContent("総費用", value: yenText(total.expenses))
+                }
+                DisclosureGroup("総費用の内訳") {
                     LabeledContent("手数料", value: yenText(total.fees))
                     LabeledContent("送料", value: yenText(total.shipping))
                     LabeledContent("仕入れ値", value: yenText(total.cost))
                     LabeledContent("梱包費", value: yenText(total.packing))
-                } label: {
-                    ProfitAmount(title: "年間の利益", amount: total.profit)
                 }
             } footer: {
                 Text("副収入に関するルールは、個々の状況によって異なります。")
@@ -80,7 +86,7 @@ struct YearView: View {
                     }
                     .chartXScale(domain: 0.5...12.5)
                     .chartXAxis {
-                        AxisMarks(values: [1.0, 3.0, 5.0, 7.0, 9.0, 12.0]) { value in
+                        AxisMarks(values: [1.0, 3.0, 5.0, 7.0, 9.0, 11.0]) { value in
                             AxisValueLabel {
                                 if let month = value.as(Double.self) { Text("\(Int(month))月") }
                             }
@@ -94,13 +100,13 @@ struct YearView: View {
                 }
             }
             Section {
-                DisclosureGroup("月別の売上・費用・利益") {
+                DisclosureGroup("月別の売上・総費用・利益", isExpanded: $showingMonths) {
                     ForEach(months.indices, id: \.self) { index in
                         let totals = months[index]
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(index + 1)月").font(.headline)
                             LabeledContent("売上", value: yenText(totals.sales))
-                            LabeledContent("費用", value: yenText(totals.expenses))
+                            LabeledContent("総費用", value: yenText(totals.expenses))
                             LabeledContent("利益", value: yenText(totals.profit))
                         }
                     }
@@ -110,7 +116,7 @@ struct YearView: View {
                 if items.isEmpty {
                     Text("書き出せる商品がありません")
                     Button("商品を追加", action: add)
-                } else {
+                } else if isPro {
                     Button {
                         exportCSV(.sold(year: selectedYear))
                     } label: {
@@ -125,6 +131,9 @@ struct YearView: View {
                             .frame(minHeight: 44)
                     }
                     if let exportNotice { Text(exportNotice).foregroundStyle(.red) }
+                } else {
+                    Button("年間集計・CSVのプランを見る") { showingPaywall = true }
+                        .frame(minHeight: 44)
                 }
             } header: {
                 Text("書き出し")
@@ -137,6 +146,10 @@ struct YearView: View {
     }
 
     private func exportCSV(_ scope: LedgerCSV.Scope) {
+        guard subscriptions.plan.allowsProFeatures else {
+            showingPaywall = true
+            return
+        }
         exportNotice = nil
         csvDocument = LedgerCSV(items: items, defaults: Defaults(data: defaultsData), scope: scope)
         exportingCSV = true

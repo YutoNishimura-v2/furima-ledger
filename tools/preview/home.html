@@ -5,6 +5,27 @@
   <meta name="viewport" content="width=390, initial-scale=1">
   <title>フリマ台帳</title>
   <link rel="stylesheet" href="./preview.css">
+  <style>
+    .home-list { padding-bottom: 88px; }
+    .home-list .section-header { margin-top: 14px; color: #48484a; }
+    .home-list .metrics-grid { grid-template-columns: repeat(3, 1fr); }
+    .home-list .item-row { min-height: 58px; padding-block: 6px; }
+    .status-filters { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    .status-filters button, .home-links a {
+      font: inherit; font-size: 14px; white-space: nowrap; color: #163e70;
+      background: #e9eff8; border: 0; border-radius: 999px; padding: 0 12px;
+      min-height: 44px; display: inline-flex; align-items: center; text-decoration: none;
+    }
+    .status-filters button[aria-pressed="true"] { background: #cfe0fb; }
+    .home-links {
+      position: fixed; bottom: 0; width: 390px; display: flex; gap: 8px;
+      justify-content: center; padding: 8px 16px 12px; background: var(--bg-nav);
+      border-top: 1px solid var(--separator);
+    }
+    .home-list .btn-prominent .accent { color: inherit; }
+    .item-row .chip { display: inline-block; padding: 1px 6px; }
+    .history-profit { color: #08733e; font-weight: 600; }
+  </style>
 </head>
 <body>
   <header class="nav-bar nav-bar--large">
@@ -24,7 +45,7 @@
     <h1 class="nav-large-title">フリマ台帳</h1>
   </header>
 
-  <main class="list">
+  <main class="list home-list">
     <section class="card">
       <div class="row">
         <div class="profit-block" style="flex: 1;">
@@ -50,109 +71,108 @@
         </div>
       </div>
 
-      <div class="row row--block">
-        <div class="breakdown">
-          <div class="breakdown-row">
-            <span class="secondary">仕入れ</span>
-            <span class="breakdown-spacer"></span>
-            <span class="mono">¥2,880</span>
-            <span class="mono breakdown-share">28.9%</span>
-          </div>
-          <div class="breakdown-row">
-            <span class="secondary">送料</span>
-            <span class="breakdown-spacer"></span>
-            <span class="mono">¥420</span>
-            <span class="mono breakdown-share">4.2%</span>
-          </div>
-          <div class="breakdown-row">
-            <span class="secondary">手数料</span>
-            <span class="breakdown-spacer"></span>
-            <span class="mono">¥717</span>
-            <span class="mono breakdown-share">7.2%</span>
-          </div>
-          <div class="breakdown-row">
-            <span class="secondary">梱包</span>
-            <span class="breakdown-spacer"></span>
-            <span class="mono">¥0</span>
-            <span class="mono breakdown-share">0.0%</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="row row--block">
-        <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="metric-title">件数</div>
-            <div class="metric-value mono">2件</div>
-            <div class="metric-change mono">変化なし</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-title">平均利益</div>
-            <div class="metric-value mono">¥2,977</div>
-            <div class="metric-change mono">先月より +81円</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-title">総費用</div>
-            <div class="metric-value mono">¥4,017</div>
-            <div class="metric-change mono">先月より -382円</div>
+      <details class="row row--block">
+        <summary>集計の内訳</summary>
+        <div class="row row--block">
+          <div class="breakdown">
+            <div class="breakdown-row">
+              <span class="secondary">仕入れ</span>
+              <span class="breakdown-spacer"></span>
+              <span class="mono">¥2,880</span>
+              <span class="mono breakdown-share">28.9%</span>
+            </div>
+            <div class="breakdown-row">
+              <span class="secondary">送料</span>
+              <span class="breakdown-spacer"></span>
+              <span class="mono">¥420</span>
+              <span class="mono breakdown-share">4.2%</span>
+            </div>
+            <div class="breakdown-row">
+              <span class="secondary">手数料</span>
+              <span class="breakdown-spacer"></span>
+              <span class="mono">¥717</span>
+              <span class="mono breakdown-share">7.2%</span>
+            </div>
+            <div class="breakdown-row">
+              <span class="secondary">梱包</span>
+              <span class="breakdown-spacer"></span>
+              <span class="mono">¥0</span>
+              <span class="mono breakdown-share">0.0%</span>
+            </div>
           </div>
         </div>
-      </div>
-
+  
+        <div class="row row--block">
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div class="metric-title">件数</div>
+              <div class="metric-value mono">2件</div>
+              <div class="metric-change mono">変化なし</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-title">平均利益</div>
+              <div class="metric-value mono">¥2,977</div>
+              <div class="metric-change mono">先月より +81円</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-title">総費用</div>
+              <div class="metric-value mono">¥4,017</div>
+              <div class="metric-change mono">先月より -382円</div>
+            </div>
+          </div>
+        </div>
+      </details>
       <div class="row">
-        <span class="row-headline accent">売れた</span>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="row">
-        <span class="row-title">在庫の確認</span>
-        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
-          <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
-      </div>
-      <div class="row">
-        <span class="row-title">年間集計・CSV</span>
-        <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
-          <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
+        <div class="btn-prominent">＋&nbsp;<span class="row-headline accent">売れた</span></div>
       </div>
     </section>
 
     <h2 class="section-header">商品</h2>
     <section class="card">
-      <div class="row">
+      <div class="row status-filters">
+        <button type="button" aria-pressed="true">すべて 18件</button>
+        <button type="button">在庫 6件</button>
+        <button type="button">出品中 12件</button>
+        <button type="button">発送待ち 0件</button>
+        <button type="button">評価待ち 0件</button>
+      </div>
+      <div class="row item-row">
         <div class="item-stack">
-          <div class="row-title">帆布トート</div>
-          <div class="row-subheadline secondary">在庫 ・ メルカリ</div>
+          <div class="row-headline">帆布トート</div>
+          <div><span class="row-footnote secondary">在庫</span> <span class="chip">メルカリ</span></div>
+          <div class="row-subheadline mono">出品 ¥2,400</div>
         </div>
         <span class="action-sell">売却</span>
       </div>
-      <div class="row">
+      <div class="row item-row">
         <div class="item-stack">
-          <div class="row-title">文庫本セット</div>
-          <div class="row-subheadline secondary">出品中 ・ ラクマ</div>
+          <div class="row-headline">文庫本セット</div>
+          <div><span class="row-footnote secondary">出品中</span> <span class="chip">ラクマ</span></div>
+          <div class="row-subheadline mono">出品 ¥2,510</div>
         </div>
         <span class="action-sell">売却</span>
       </div>
-      <div class="row">
+      <div class="row item-row">
         <div class="item-stack">
-          <div class="row-title">リネンシャツ</div>
-          <div class="row-subheadline secondary">出品中 ・ Yahoo!フリマ</div>
+          <div class="row-headline">リネンシャツ</div>
+          <div><span class="row-footnote secondary">出品中</span> <span class="chip">Yahoo!フリマ</span></div>
+          <div class="row-subheadline mono">出品 ¥2,620</div>
         </div>
         <span class="action-sell">売却</span>
       </div>
-      <div class="row">
+      <div class="row item-row">
         <div class="item-stack">
-          <div class="row-title">木製トレー</div>
-          <div class="row-subheadline secondary">在庫 ・ メルカリ</div>
+          <div class="row-headline">木製トレー</div>
+          <div><span class="row-footnote secondary">在庫</span> <span class="chip">メルカリ</span></div>
+          <div class="row-subheadline mono">出品 ¥2,730</div>
         </div>
         <span class="action-sell">売却</span>
       </div>
-      <div class="row">
+      <div class="row item-row">
         <div class="item-stack">
-          <div class="row-title">花瓶</div>
-          <div class="row-subheadline secondary">出品中 ・ ラクマ</div>
+          <div class="row-headline">花瓶</div>
+          <div><span class="row-footnote secondary">出品中</span> <span class="chip">ラクマ</span></div>
+          <div class="row-subheadline mono">出品 ¥2,840</div>
         </div>
         <span class="action-sell">売却</span>
       </div>
@@ -163,8 +183,9 @@
       <div class="row">
         <div class="item-stack">
           <div class="row-title">陶器のカップ 30</div>
-          <div class="row-subheadline">プラス3,441円</div>
-          <div class="row-subheadline secondary">Yahoo!フリマ</div>
+          <div><span class="row-footnote secondary">売却済み</span> <span class="chip">Yahoo!フリマ</span></div>
+          <div class="row-subheadline mono">¥5,590 <span class="history-profit">+¥3,441</span></div>
+          <div class="row-footnote secondary">11/27</div>
         </div>
         <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
           <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -173,8 +194,9 @@
       <div class="row">
         <div class="item-stack">
           <div class="row-title">ニット帽 19</div>
-          <div class="row-subheadline">プラス2,512円</div>
-          <div class="row-subheadline secondary">メルカリ</div>
+          <div><span class="row-footnote secondary">売却済み</span> <span class="chip">メルカリ</span></div>
+          <div class="row-subheadline mono">¥4,380 <span class="history-profit">+¥2,512</span></div>
+          <div class="row-footnote secondary">11/27</div>
         </div>
         <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
           <path d="M1.5 1.5L6.5 7L1.5 12.5" stroke="rgba(60,60,67,0.3)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -188,5 +210,9 @@
       </div>
     </section>
   </main>
+  <nav class="home-links">
+    <a>在庫の確認</a>
+    <a href="./year-report.html">年間集計・CSV</a>
+  </nav>
 </body>
 </html>

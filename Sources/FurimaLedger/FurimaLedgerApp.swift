@@ -208,8 +208,6 @@ struct ProfitAmount: View {
             Text(amount > 0 ? "+\(yenText(amount))" : yenText(amount))
                 .font(.largeTitle.weight(.semibold))
                 .monospacedDigit()
-                .minimumScaleFactor(0.25)
-                .lineLimit(1)
                 .padding(.vertical, 2)
                 .foregroundStyle(amount < 0 ? Color.red : Color.primary)
         }

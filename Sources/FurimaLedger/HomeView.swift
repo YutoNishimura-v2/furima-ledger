@@ -13,6 +13,7 @@ struct HomeView: View {
     @Query(sort: \Item.createdAt, order: .reverse) private var items: [Item]
     @State private var screen: EditorScreen?
     @State private var notice: String?
+    @State private var statusFilter: ItemStatus?
     @State private var summaryPeriod: SummaryPeriod = .month
     @Environment(\.modelContext) private var context
 
@@ -21,6 +22,7 @@ struct HomeView: View {
         let sample = items.first { $0.isSample == true }
         let sales = realItems.compactMap(\.sale)
         let activeItems = realItems.filter { $0.status.isActive }
+        let visibleItems = activeItems.filter { statusFilter == nil || $0.status == statusFilter }
         let history = realItems.filter { !$0.status.isActive }.sorted {
             ($0.soldAt ?? $0.createdAt) > ($1.soldAt ?? $1.createdAt)
         }
@@ -51,12 +53,12 @@ struct HomeView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }
-                                HStack(spacing: 8) {
+                                itemLayout {
                                     Text("売上 \(yenText(summary.current.sales))")
                                         .font(.headline)
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
-                                    Spacer()
+                                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                                     Text(summary.marginChipText)
                                         .font(.caption.weight(.semibold))
                                         .monospacedDigit()
@@ -89,108 +91,132 @@ struct HomeView: View {
                             }
                             .padding(.vertical, 4)
                         } else {
-                            VStack(spacing: 6) {
-                                BreakdownRow(title: "仕入れ", amount: summary.current.cost, share: summary.costShareText)
-                                BreakdownRow(title: "送料", amount: summary.current.shipping, share: summary.shippingShareText)
-                                BreakdownRow(title: "手数料", amount: summary.current.fees, share: summary.feesShareText)
-                                BreakdownRow(title: "梱包", amount: summary.current.packing, share: summary.packingShareText)
-                            }
-                            .padding(.vertical, 4)
+                            DisclosureGroup("集計の内訳") {
+                                VStack(spacing: 6) {
+                                    BreakdownRow(title: "仕入れ", amount: summary.current.cost, share: summary.costShareText)
+                                    BreakdownRow(title: "送料", amount: summary.current.shipping, share: summary.shippingShareText)
+                                    BreakdownRow(title: "手数料", amount: summary.current.fees, share: summary.feesShareText)
+                                    BreakdownRow(title: "梱包", amount: summary.current.packing, share: summary.packingShareText)
+                                }
+                                .padding(.vertical, 4)
 
-                            let columns = Array(
-                                repeating: GridItem(.flexible(), spacing: 8),
-                                count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
-                            )
-                            LazyVGrid(columns: columns, spacing: 8) {
-                                SummaryMetricCard(
-                                    title: "件数",
-                                    value: "\(summary.current.count)件",
-                                    change: Ledger.changeText(summary.change.count, period: summaryPeriod, unit: "件")
+                                let columns = Array(
+                                    repeating: GridItem(.flexible(), spacing: 8),
+                                    count: dynamicTypeSize >= .xxLarge ? 1 : 3
                                 )
-                                SummaryMetricCard(
-                                    title: "平均利益",
-                                    value: yenText(summary.current.averageProfit),
-                                    change: Ledger.changeText(summary.change.averageProfit, period: summaryPeriod)
-                                )
-                                SummaryMetricCard(
-                                    title: "総費用",
-                                    value: yenText(summary.current.cost + summary.current.expenses),
-                                    change: Ledger.changeText(
-                                        summary.current.cost - summary.previous.cost + summary.change.expenses,
-                                        period: summaryPeriod
+                                LazyVGrid(columns: columns, spacing: 8) {
+                                    SummaryMetricCard(
+                                        title: "件数",
+                                        value: "\(summary.current.count)件",
+                                        change: Ledger.changeText(summary.change.count, period: summaryPeriod, unit: "件")
                                     )
-                                )
+                                    SummaryMetricCard(
+                                        title: "平均利益",
+                                        value: yenText(summary.current.averageProfit),
+                                        change: Ledger.changeText(summary.change.averageProfit, period: summaryPeriod)
+                                    )
+                                    SummaryMetricCard(
+                                        title: "総費用",
+                                        value: yenText(summary.current.cost + summary.current.expenses),
+                                        change: Ledger.changeText(
+                                            summary.current.cost - summary.previous.cost + summary.change.expenses,
+                                            period: summaryPeriod
+                                        )
+                                    )
+                                }
+                                .padding(.vertical, 4)
                             }
-                            .padding(.vertical, 4)
 
-                            Button("売れた") { screen = .quickSale }
-                                .font(.headline)
-                                .frame(minHeight: 44)
+                            Button {
+                                screen = .quickSale
+                            } label: {
+                                Label("売れた", systemImage: "plus")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("売れた")
                         }
                     }
                     if let notice { Text(notice).foregroundStyle(.red) }
-                NavigationLink("在庫の確認") {
-                    InventoryView(edit: { screen = .item($0) }, sell: { screen = .sale($0) }, add: { screen = .add })
-                }
-                .accessibilityIdentifier("inventory-link")
-                NavigationLink("年間集計・CSV") { YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale }) }
-                    .accessibilityIdentifier("year-link")
-                if let sample {
-                    Section("サンプル（集計対象外）") {
-                        itemLabel(sample, defaults: defaults)
-                        Button("サンプルを削除", role: .destructive) {
-                            context.delete(sample)
-                            notice = saveLedger(context) ? nil : saveError
-                        }
-                    }
-                } else if realItems.isEmpty {
-                    Button("サンプルを表示（集計対象外）") { addSample() }
-                }
-                Section("商品") {
-                    if activeItems.isEmpty {
-                        Button("在庫の商品を追加") { screen = .add }
-                    }
-                    ForEach(activeItems) { item in
-                        itemLayout {
-                            Button {
-                                screen = .item(item)
-                            } label: {
-                                itemLabel(item, defaults: defaults)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
+                    if let sample {
+                        Section("サンプル（集計対象外）") {
+                            itemLabel(sample, defaults: defaults)
+                            Button("サンプルを削除", role: .destructive) {
+                                context.delete(sample)
+                                notice = saveLedger(context) ? nil : saveError
                             }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.primary)
-                            .accessibilityLabel(Text(item.ledgerRowLabel))
-
-                            Button {
-                                screen = .sale(item)
-                            } label: {
-                                Text("売却").fontWeight(.semibold)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("\(item.name)の売却を記録")
                         }
+                    } else if realItems.isEmpty {
+                        Button("サンプルを表示（集計対象外）") { addSample() }
                     }
-                }
-                if !history.isEmpty {
-                    Section("取引履歴") {
-                        ForEach(history.prefix(10)) { item in
-                            historyRow(item, defaults: defaults)
+                    Section("商品") {
+                        if activeItems.isEmpty {
+                            Button("在庫の商品を追加") { screen = .add }
                         }
-                        if history.count > 10 {
-                            NavigationLink("すべての取引履歴を見る") {
-                                List(history) { item in
-                                    historyRow(item, defaults: defaults)
+                        if !activeItems.isEmpty {
+                            statusFilters(activeItems)
+                            if visibleItems.isEmpty {
+                                Text("この状態の商品はありません").foregroundStyle(.secondary)
+                            }
+                        }
+                        ForEach(visibleItems) { item in
+                            itemLayout {
+                                Button {
+                                    screen = .item(item)
+                                } label: {
+                                    itemLabel(item, defaults: defaults)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
                                 }
-                                .navigationTitle("取引履歴")
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.primary)
+                                .accessibilityLabel(Text(item.ledgerRowLabel))
+
+                                Button {
+                                    screen = .sale(item)
+                                } label: {
+                                    Text("売却").fontWeight(.semibold)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("\(item.name)の売却を記録")
+                            }
+                        }
+                    }
+                    if !history.isEmpty {
+                        Section("取引履歴") {
+                            ForEach(history.prefix(10)) { item in
+                                historyRow(item, defaults: defaults)
+                            }
+                            if history.count > 10 {
+                                NavigationLink("すべての取引履歴を見る") {
+                                    List(history) { item in
+                                        historyRow(item, defaults: defaults)
+                                    }
+                                    .navigationTitle("取引履歴")
+                                }
                             }
                         }
                     }
                 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                itemLayout {
+                    NavigationLink("在庫の確認") {
+                        InventoryView(edit: { screen = .item($0) }, sell: { screen = .sale($0) }, add: { screen = .add })
+                    }
+                    .accessibilityIdentifier("inventory-link")
+
+                    NavigationLink("年間集計・CSV") { YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale }) }
+                        .accessibilityIdentifier("year-link")
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
             }
             .navigationTitle("フリマ台帳")
             .toolbar {
@@ -231,16 +257,71 @@ struct HomeView: View {
         }
     }
 
+    private func statusFilters(_ items: [Item]) -> some View {
+        let counts = Dictionary(grouping: items, by: \.status).mapValues(\.count)
+        return ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                statusChip("すべて", count: items.count, status: nil)
+                ForEach(ItemStatus.allCases.filter(\.isActive)) { status in
+                    statusChip(status.title, count: counts[status, default: 0], status: status)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func statusChip(_ title: String, count: Int, status: ItemStatus?) -> some View {
+        let selected = statusFilter == status
+        return Button {
+            statusFilter = status
+        } label: {
+            Text("\(title) \(count)件")
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(selected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func itemLabel(_ item: Item, defaults: Defaults) -> some View {
         HStack {
             ItemThumbnail(data: item.photoData)
-            VStack(alignment: .leading) {
-                Text(item.name)
-                if let sale = item.sale { Text(spokenProfit(sale.profit)).font(.subheadline) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name).font(.headline)
                 let marketplace = defaults.marketplaceTitle(for: item.marketplaceKey)
-                Text(item.status == .sold ? marketplace : "\(item.status.title) ・ \(marketplace)")
+                let metadataLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 6))
+                metadataLayout {
+                    Text(item.status.title)
+                    Text(marketplace)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if let sale = item.sale {
+                    metadataLayout {
+                        Text(yenText(sale.price))
+                        Text(sale.profit > 0 ? "+\(yenText(sale.profit))" : yenText(sale.profit))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(sale.profit < 0 ? Color.red : sale.profit > 0 ? Color(uiColor: .systemGreen) : .primary)
+                    }
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    Text(sale.date, format: .dateTime.month().day().locale(Locale(identifier: "ja_JP")))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if item.status.isActive {
+                    Text("出品 \(yenText(item.listingPrice))")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -558,14 +639,10 @@ private struct SummaryMetricCard: View {
             Text(value)
                 .font(.headline.weight(.semibold))
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
             Text(change)
                 .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

@@ -26,6 +26,10 @@ export function readAppStoreDescription() {
   return readFileSync(new URL('../../docs/app-store/description.ja.md', import.meta.url), 'utf8');
 }
 
+export function readAppStoreReviewNotes() {
+  return readFileSync(new URL('../../docs/app-store/review-notes.ja.md', import.meta.url), 'utf8');
+}
+
 export function readLocalStoreKitCatalog() {
   return readFileSync(new URL('../../Subscriptions.storekit', import.meta.url), 'utf8');
 }

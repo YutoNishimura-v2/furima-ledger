@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=390, initial-scale=1">
   <title>フリマ台帳 プロ</title>
   <link rel="stylesheet" href="./preview.css">
+  <style>
+    .plan-intro { padding: 14px 16px; }
+    .plan-intro p { margin: 5px 0 10px; color: #48484a; }
+    .plan-comparison { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    .plan-comparison th, .plan-comparison td { padding: 3px 8px 3px 0; }
+    .plan-comparison thead { border-bottom: 1px solid var(--separator); }
+    .plan-comparison tbody th { font-weight: 400; }
+    .plan-offer { margin: 8px 0; border: 1px solid var(--separator); border-radius: 10px; background: var(--bg-card); }
+    .plan-offer--selected { border-color: var(--accent); background: #eef5ff; }
+    .plan-offer .secondary { color: #48484a; }
+    .plan-offer svg { flex-shrink: 0; }
+    .trial-note { margin: 0 16px 6px; font-size: 15px; }
+    .plan-renewal { color: #48484a; }
+    .plan-actions, .plan-legal { margin-top: 12px; }
+  </style>
 </head>
 <body>
   <header class="nav-bar nav-bar--inline">
@@ -14,27 +29,28 @@
   </header>
 
   <main class="list">
-    <section class="card">
-      <div class="row">
-        <span class="row-title2">商品を上限なく登録</span>
-      </div>
-      <div class="row">
-        <span class="row-title secondary">無料は取引完了前の商品を30件まで登録</span>
-      </div>
-      <div class="row">
-        <span class="row-subheadline" style="font-weight: 600;">在庫登録の上限なし、年次CSV、利益ウィジェット</span>
-      </div>
-      <div class="row">
-        <span class="row-title secondary">カスタム販売先も使えます。</span>
-      </div>
+    <section class="card plan-intro">
+      <div class="row-title2">商品を上限なく登録</div>
+      <p class="row-subheadline">在庫登録の上限なし、年次CSV、利益ウィジェット</p>
+      <table class="plan-comparison">
+        <thead><tr><th scope="col">機能</th><th scope="col">無料</th><th scope="col">プロ</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">取引完了前の商品</th><td>30件まで</td><td>無制限</td></tr>
+          <tr><th scope="row">年間集計</th><td>当年</td><td>すべての年</td></tr>
+          <tr><th scope="row">年次CSV</th><td>対象外</td><td>利用可</td></tr>
+          <tr><th scope="row">利益ウィジェット</th><td>対象外</td><td>利用可</td></tr>
+          <tr><th scope="row">カスタム販売先</th><td>対象外</td><td>利用可</td></tr>
+        </tbody>
+      </table>
     </section>
 
     <h2 class="section-header">プランを選ぶ</h2>
-    <section class="card">
-      <div class="row">
+    <section>
+      <div class="row plan-offer plan-offer--selected">
         <div class="vstack-tight">
           <div class="row-headline">年額プラン</div>
-          <div class="row-title secondary mono">¥4,800 / 年</div>
+          <div class="row-footnote accent">おすすめ</div>
+          <div class="row-title2 mono">¥4,800 / 年</div>
           <div class="row-footnote secondary mono">月あたり約¥400・月額プラン12か月分より約17%お得</div>
           <div class="row-footnote secondary">最初の14日間無料</div>
         </div>
@@ -43,10 +59,10 @@
           <path d="M7.5 12.5L10.5 15.5L16.5 9" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"></path>
         </svg>
       </div>
-      <div class="row">
+      <div class="row plan-offer">
         <div class="vstack-tight">
           <div class="row-headline">月額プラン</div>
-          <div class="row-title secondary mono">¥480 / 月</div>
+          <div class="row-title2 mono">¥480 / 月</div>
         </div>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9.25" fill="none" stroke="#007aff" stroke-width="1.5"></circle>
@@ -54,14 +70,15 @@
       </div>
     </section>
 
-    <section class="card" style="margin-top: 18px;">
+    <section class="plan-actions">
+      <p class="trial-note">無料期間中も設定から解約できます。</p>
       <div class="row" style="padding: 8px 12px;">
         <div class="btn-prominent">14日間の無料体験を始める</div>
       </div>
     </section>
-    <p class="section-footer">無料期間が終わると¥4,800 / 年で自動更新され、Apple Accountに請求されます。更新を止めるには、期間終了の24時間前までに設定の「サブスクリプション」で解約してください。</p>
+    <p class="section-footer plan-renewal">無料期間が終わると¥4,800 / 年で自動更新され、Apple Accountに請求されます。更新を止めるには、期間終了の24時間前までに設定の「サブスクリプション」で解約してください。</p>
 
-    <section class="card" style="margin-top: 18px;">
+    <section class="card plan-legal">
       <div class="row">
         <span class="row-title accent">購入を復元</span>
       </div>
