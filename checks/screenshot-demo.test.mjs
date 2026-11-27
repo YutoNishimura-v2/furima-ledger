@@ -438,9 +438,19 @@ test('month end shows one profit amount with the selected month deductions insid
 });
 
 test('recent shipping is an explicit choice sourced from one confirmed, same-market sale', () => {
-  assert.match(saleEditor, /let predicate = #Predicate<Item> \{ item in\s*\(item\.marketplaceKey == market && item\.statusKey == sold\) &&\s*\(\(item\.isSample == nil \|\| item\.isSample == false\) && item\.shippingWasEntered == true\)/u);
+  assert.match(saleEditor, /let predicate = Predicate<Item> \{ item in/u);
+  assert.match(saleEditor, /let sameMarket = Expression\.Equal\(\s*lhs: Expression\.KeyPath\(root: item, keyPath: \\Item\.marketplaceKey\),\s*rhs: Expression\.Value\(market\)/u);
+  assert.match(saleEditor, /let isSold = Expression\.Equal\(\s*lhs: Expression\.KeyPath\(root: item, keyPath: \\Item\.statusKey\),\s*rhs: Expression\.Value\(sold\)/u);
+  assert.match(saleEditor, /let sample = Expression\.KeyPath\(root: item, keyPath: \\Item\.isSample\)/u);
+  assert.match(saleEditor, /let sampleFlagMissing = Expression\.Equal\(lhs: sample, rhs: Expression\.Value<Bool\?>\(nil\)\)/u);
+  assert.match(saleEditor, /let sampleFlagFalse = Expression\.Equal\(lhs: sample, rhs: Expression\.Value<Bool\?>\(false\)\)/u);
+  assert.match(saleEditor, /let isRealItem = Expression\.Disjunction\(lhs: sampleFlagMissing, rhs: sampleFlagFalse\)/u);
+  assert.match(saleEditor, /let hasEnteredShipping = Expression\.Equal\(\s*lhs: Expression\.KeyPath\(root: item, keyPath: \\Item\.shippingWasEntered\),\s*rhs: Expression\.Value<Bool\?>\(true\)/u);
+  assert.match(saleEditor, /let soldInMarket = Expression\.Conjunction\(lhs: sameMarket, rhs: isSold\)/u);
+  assert.match(saleEditor, /let realItemWithShipping = Expression\.Conjunction\(lhs: isRealItem, rhs: hasEnteredShipping\)/u);
+  assert.match(saleEditor, /return Expression\.Conjunction\(lhs: soldInMarket, rhs: realItemWithShipping\)/u);
   assert.match(saleEditor, /let sortBy = \[\s*SortDescriptor\(\\Item\.soldAt, order: \.reverse\),\s*SortDescriptor\(\\Item\.createdAt, order: \.reverse\),\s*\]/u);
-  assert.match(saleEditor, /var request = FetchDescriptor<Item>\(predicate: predicate, sortBy: sortBy\)\s*request\.fetchLimit = 1[\s\S]+?try context\.fetch\(request\)\.first/u);
+  assert.match(saleEditor, /var request = FetchDescriptor<Item>\(predicate: predicate, sortBy: sortBy\)\s*request\.fetchLimit = 1[\s\S]+?let matches: \[Item\] = try context\.fetch\(request\)\s*if let previous = matches\.first/u);
   assert.match(saleEditor, /if original == nil, shipping\.isEmpty, let recentShipping \{\s*Button\("前回の送料[\s\S]+?method = recentShipping\.method\s*shippingOverride = String\(recentShipping\.amount\)/u);
   assert.match(saleEditor, /if original == nil \|\| sale\.shipping != original\?\.shipping \{\s*target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
   assert.match(saleEditor, /let recordedMethod = Item\.shippingMethod\(method, for: sale\.shipping\)\s*target\.record\(sale, method: recordedMethod\)/u);

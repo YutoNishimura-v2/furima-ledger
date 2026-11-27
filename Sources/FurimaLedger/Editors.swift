@@ -280,9 +280,28 @@ struct SaleEditor: View {
         guard original == nil else { return }
         let market = marketplaceKey
         let sold = ItemStatus.sold.rawValue
-        let predicate = #Predicate<Item> { item in
-            (item.marketplaceKey == market && item.statusKey == sold) &&
-                ((item.isSample == nil || item.isSample == false) && item.shippingWasEntered == true)
+        let predicate = Predicate<Item> { item in
+            // Type-check each standard predicate expression separately.
+            typealias Expression = PredicateExpressions
+            let sameMarket = Expression.Equal(
+                lhs: Expression.KeyPath(root: item, keyPath: \Item.marketplaceKey),
+                rhs: Expression.Value(market)
+            )
+            let isSold = Expression.Equal(
+                lhs: Expression.KeyPath(root: item, keyPath: \Item.statusKey),
+                rhs: Expression.Value(sold)
+            )
+            let sample = Expression.KeyPath(root: item, keyPath: \Item.isSample)
+            let sampleFlagMissing = Expression.Equal(lhs: sample, rhs: Expression.Value<Bool?>(nil))
+            let sampleFlagFalse = Expression.Equal(lhs: sample, rhs: Expression.Value<Bool?>(false))
+            let isRealItem = Expression.Disjunction(lhs: sampleFlagMissing, rhs: sampleFlagFalse)
+            let hasEnteredShipping = Expression.Equal(
+                lhs: Expression.KeyPath(root: item, keyPath: \Item.shippingWasEntered),
+                rhs: Expression.Value<Bool?>(true)
+            )
+            let soldInMarket = Expression.Conjunction(lhs: sameMarket, rhs: isSold)
+            let realItemWithShipping = Expression.Conjunction(lhs: isRealItem, rhs: hasEnteredShipping)
+            return Expression.Conjunction(lhs: soldInMarket, rhs: realItemWithShipping)
         }
         let sortBy = [
             SortDescriptor(\Item.soldAt, order: .reverse),
@@ -292,7 +311,8 @@ struct SaleEditor: View {
         request.fetchLimit = 1
         do {
             lastShipping = nil
-            if let previous = try context.fetch(request).first, let amount = previous.shippingCost {
+            let matches: [Item] = try context.fetch(request)
+            if let previous = matches.first, let amount = previous.shippingCost {
                 let method = previous.shippingMethod ?? Item.shippingMethod(.none, for: amount)
                 lastShipping = (market, method, amount)
             }
