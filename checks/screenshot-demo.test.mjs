@@ -258,7 +258,12 @@ test('annual report renders twelve monthly totals and offers both export scopes'
   const domain = swift['LedgerDomain/Ledger.swift'];
   assert.match(year, /else \{\s*Button\("年間集計・CSVのプランを見る"\) \{ showingPaywall = true \}/u);
   assert.match(year, /Ledger\.yearlyMonthlyTotals\(sales, year: selectedYear\)/u);
-  assert.match(year, /Chart\(Array\(months\.indices\)[\s\S]+?ForEach\(months\.indices[\s\S]+?Text\("\\\(index \+ 1\)月"\)[\s\S]+?totals\.sales[\s\S]+?totals\.expenses[\s\S]+?totals\.profit/u);
+  assert.match(year, /MonthlyProfitChart\(months: months\)/u);
+  assert.match(year, /DisclosureGroup\("月別の売上・総費用・利益"[\s\S]+?ForEach\(months\.indices[\s\S]+?Text\("\\\(index \+ 1\)月"\)[\s\S]+?totals\.sales[\s\S]+?totals\.expenses[\s\S]+?totals\.profit/u);
+  // Bars sit on whole-month values and their labels are anchored there, not between ticks.
+  assert.match(year, /BarMark\(x: \.value\("月", Double\(number\)\)[\s\S]+?AxisValueLabel\(centered: false, anchor: \.top\)/u);
+  assert.match(year, /Text\("\\\(month\)月の利益 \\\(yenText\(profit\)\)"\)/u);
+  assert.match(year, /Button\(action: jumpToExport\)[\s\S]+?ProfitAmount\(title: "年間の利益"[\s\S]+?\.id\(exportDestination\)/u);
   assert.match(domain, /Array\(repeating: Totals\(\), count: 12\)/u);
   assert.match(year, /exportCSV\(\.sold\(year: selectedYear\)\)[\s\S]+?exportCSV\(\.allItems\)/u);
   assert.match(year, /Ledger\.includesInYearExport\(status: \$0\.status, soldAt: \$0\.sale\?\.date, year: year\)/u);
@@ -382,7 +387,7 @@ test('Swift empty views expose actions and profit and item rows have spoken labe
   const app = sources['FurimaLedger/FurimaLedgerApp.swift'];
   assert.match(home, /if rows\.isEmpty[\s\S]+?Button\("絞り込みを解除"[\s\S]+?Button\("在庫の商品を追加", action: add\)/u);
   assert.match(year, /Text\("この年の売上はありません"\)\s+Button\("売れた商品を記録", action: sell\)/u);
-  assert.match(year, /Text\("書き出せる商品がありません"\)\s+Button\("商品を追加", action: add\)/u);
+  assert.match(year, /Text\("書き出せる商品がありません"\)\s+\.id\(exportDestination\)\s+Button\("商品を追加", action: add\)/u);
   assert.match(app, /"マイナス" : amount > 0 \? "プラス"/u);
   assert.match(app, /accessibilityLabel\(Text\("\\\(title\)、\\\(spokenProfit\(amount\)\)"\)\)/u);
   assert.match(home, /accessibilityLabel\(Text\(item\.ledgerRowLabel\)\)/u);

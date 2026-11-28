@@ -4,6 +4,7 @@ import {
   readLedgerSwiftSources,
   readPreviewHtmlPages,
   readPreviewReadme,
+  readPreviewStyles,
 } from '../test/helpers/screenshot-sources.mjs';
 
 const JAPANESE_CHAR = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/u;
@@ -171,4 +172,72 @@ test('docs/preview/README.md marks previews as 推測 approximations and gives t
   const readme = readPreviewReadme();
   assert.match(readme, /推測/u);
   assert.match(readme, /node tools\/preview\/render\.mjs/u);
+});
+
+function relativeLuminance(channels) {
+  const linear = channels.map(channel => channel <= 0.04045
+    ? channel / 12.92
+    : ((channel + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(fill, background, opacity = 1) {
+  const channels = hex => hex.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16) / 255);
+  const surface = channels(background);
+  const rendered = channels(fill).map((channel, index) => channel * opacity + surface[index] * (1 - opacity));
+  const ratios = [relativeLuminance(surface), relativeLuminance(rendered)];
+  return (Math.max(...ratios) + 0.05) / (Math.min(...ratios) + 0.05);
+}
+
+test('all monthly bars remain legible when a month is selected', () => {
+  const swift = readLedgerSwiftSources()['FurimaLedger/YearView.swift'];
+  const marks = swift.match(/BarMark\([^\n]+\)\s*\.foregroundStyle\(Color\.accentColor(?:\.opacity\(([^)]+)\))?\)/u);
+  assert.ok(marks, 'Expected the profit series to use the system accent');
+  const opacity = Number(marks[1]?.split(':').at(-1) ?? 1);
+  const css = readPreviewStyles();
+  const lightSurface = css.match(/--bg-card:\s*(#[\da-f]{6})/iu)[1];
+  const bars = [...readPreviewHtmlPages()['year-report.html'].matchAll(/<rect\b[^>]+>/gu)];
+  assert.equal(bars.length, 12);
+  const lightBar = bars[0][0].match(/\bfill="(#[\da-f]{6})"/iu)[1];
+  for (const [fill, surface] of [[lightBar, lightSurface], ['#0a84ff', '#1c1c1e']]) {
+    assert.ok(contrastRatio(fill, surface, opacity) >= 3, 'Unselected Swift bars must reach 3:1');
+  }
+  for (const [bar] of bars) {
+    const fill = bar.match(/\bfill="(#[\da-f]{6})"/iu)[1];
+    const alpha = Number(bar.match(/fill-opacity="([\d.]+)"/u)?.[1] ?? 1);
+    assert.ok(contrastRatio(fill, lightSurface, alpha) >= 3, 'Preview bars must reach 3:1');
+  }
+  assert.match(swift, /RuleMark\(x: \.value\("月", Double\(month\)\)\)[\s\S]+?\.lineStyle\(StrokeStyle\([^\n]*dash:/u);
+});
+
+test('annual preview disclosure shows the screenshot fixture totals and its archived PNG is labeled', () => {
+  const html = readPreviewHtmlPages()['year-report.html'];
+  const disclosure = html.match(/<details[^>]*>\s*<summary>年間集計の内訳<\/summary>([\s\S]*?)<\/details>/u);
+  assert.ok(disclosure, 'Annual totals must start collapsed');
+  // ScreenshotDemo's 22 completed sales as of November 2026.
+  for (const [label, amount] of [
+    ['売上', '¥121,770'], ['利益率', '58.2%'], ['件数', '22件'], ['総費用', '¥50,919'],
+    ['手数料', '¥10,219'], ['送料', '¥4,620'], ['仕入れ値', '¥36,080'], ['梱包費', '¥0'],
+  ]) {
+    assert.ok(disclosure[1].includes(`<span>${label}</span><span class="mono">${amount}</span>`),
+      `Missing ${label} ${amount} inside annual details`);
+  }
+  assert.match(readPreviewReadme(), /`year-report-390\.png`[^\r\n]*旧版[^\r\n]*`tools\/preview\/year-report\.html`/u);
+});
+
+test('the annual preview export link reaches its section and labels share bar centers', () => {
+  const html = readPreviewHtmlPages()['year-report.html'];
+  const target = html.match(/<a[^>]+href="#([^"]+)"[^>]*>[\s\S]*?書き出し欄へ移動[\s\S]*?<\/a>/u);
+  assert.ok(target && html.includes(`<h2 class="section-header" id="${target[1]}">書き出し</h2>`));
+  const axis = html.match(/class="chart-axis-labels" style="width: (\d+)px;">([\s\S]*?)<\/div>/u);
+  assert.ok(axis);
+  const plotWidth = Number(axis[1]);
+  const labels = [...axis[2].matchAll(/<span>([^<]*)<\/span>/gu)].map(([, label]) => label);
+  const bars = [...html.matchAll(/<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/gu)];
+  assert.equal(bars.length, 12);
+  assert.equal(labels.length, bars.length);
+  bars.forEach(([, x, width], index) => {
+    assert.equal(labels[index], index % 2 === 0 ? `${index + 1}月` : '');
+    assert.equal(Number(x) + Number(width) / 2, (index + 0.5) * plotWidth / bars.length);
+  });
 });

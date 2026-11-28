@@ -13,13 +13,18 @@ struct YearView: View {
     @State private var exportingCSV = false
     @State private var csvDocument: LedgerCSV?
     @State private var exportNotice: String?
+    private let exportDestination = "year-export"
     let items: [Item]
     let add: () -> Void
     let sell: () -> Void
 
     var body: some View {
-        List {
-            report
+        ScrollViewReader { scroll in
+            List {
+                report {
+                    withAnimation { scroll.scrollTo(exportDestination, anchor: .top) }
+                }
+            }
         }
         .navigationTitle("年間集計")
         .navigationBarTitleDisplayMode(.inline)
@@ -33,7 +38,7 @@ struct YearView: View {
         }
     }
 
-    private var report: some View {
+    private func report(jumpToExport: @escaping () -> Void) -> some View {
         let sales = items.compactMap(\.sale)
         let calendar = Ledger.calendar
         let currentYear = calendar.component(.year, from: .now)
@@ -44,6 +49,9 @@ struct YearView: View {
         let total = Totals.sum(months)
         let hasSales = total.count > 0
         let margin = Ledger.shareText(Ledger.roundTenthsPercent(total.profit, of: total.sales))
+        let soldExportCount = items.filter {
+            Ledger.includesInYearExport(status: $0.status, soldAt: $0.sale?.date, year: selectedYear)
+        }.count
         return Group {
             if isPro {
                 Picker("集計年", selection: Binding(get: { selectedYear }, set: { year = $0 })) {
@@ -51,18 +59,22 @@ struct YearView: View {
                         Text(verbatim: "\($0)年").tag($0)
                     }
                 }
+                .accessibilityIdentifier("year-picker")
             } else {
                 LabeledContent("集計年", value: "\(selectedYear)年")
             }
+            Button(action: jumpToExport) {
+                Label("書き出し欄へ移動", systemImage: "arrow.down")
+            }
+            .accessibilityIdentifier("year-export-link")
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    ProfitAmount(title: "年間の利益", amount: total.profit)
+                ProfitAmount(title: "年間の利益", amount: total.profit)
+                    .accessibilityIdentifier("year-profit")
+                DisclosureGroup("年間集計の内訳") {
                     LabeledContent("売上", value: yenText(total.sales))
                     LabeledContent("利益率", value: margin)
                     LabeledContent("件数", value: "\(total.count)件")
                     LabeledContent("総費用", value: yenText(total.expenses))
-                }
-                DisclosureGroup("総費用の内訳") {
                     LabeledContent("手数料", value: yenText(total.fees))
                     LabeledContent("送料", value: yenText(total.shipping))
                     LabeledContent("仕入れ値", value: yenText(total.cost))
@@ -73,27 +85,8 @@ struct YearView: View {
             }
             Section("月ごとの利益（円）") {
                 if hasSales {
-                    Chart(Array(months.indices), id: \.self) { index in
-                        let month = index + 1
-                        let profit = months[index].profit
-                        BarMark(
-                            x: .value("月", Double(month)),
-                            y: .value("利益", profit)
-                        )
-                        .foregroundStyle(Color.accentColor)
-                        .accessibilityLabel(Text("\(month)月"))
-                        .accessibilityValue(Text(spokenProfit(profit)))
-                    }
-                    .chartXScale(domain: 0.5...12.5)
-                    .chartXAxis {
-                        AxisMarks(values: [1.0, 3.0, 5.0, 7.0, 9.0, 11.0]) { value in
-                            AxisValueLabel {
-                                if let month = value.as(Double.self) { Text("\(Int(month))月") }
-                            }
-                        }
-                    }
-                    .frame(minHeight: 190)
-                    .accessibilityIdentifier("year-profit-chart")
+                    MonthlyProfitChart(months: months)
+                        .id(selectedYear)
                 } else {
                     Text("この年の売上はありません")
                     Button("売れた商品を記録", action: sell)
@@ -115,25 +108,30 @@ struct YearView: View {
             Section {
                 if items.isEmpty {
                     Text("書き出せる商品がありません")
+                        .id(exportDestination)
                     Button("商品を追加", action: add)
                 } else if isPro {
                     Button {
                         exportCSV(.sold(year: selectedYear))
                     } label: {
-                        Label("\(selectedYear)年の売却済みCSVを書き出す", systemImage: "square.and.arrow.up")
+                        Label("\(selectedYear)年の売却済みCSVを書き出す（\(soldExportCount)件）",
+                              systemImage: "square.and.arrow.up")
                             .frame(minHeight: 44)
                     }
-                    .disabled(!hasSales)
+                    .disabled(soldExportCount == 0)
+                    .id(exportDestination)
+                    .accessibilityIdentifier("year-export-sold")
                     Button {
                         exportCSV(.allItems)
                     } label: {
-                        Label("全商品のCSVを書き出す", systemImage: "square.and.arrow.up")
+                        Label("全商品のCSVを書き出す（\(items.count)件）", systemImage: "square.and.arrow.up")
                             .frame(minHeight: 44)
                     }
                     if let exportNotice { Text(exportNotice).foregroundStyle(.red) }
                 } else {
                     Button("年間集計・CSVのプランを見る") { showingPaywall = true }
                         .frame(minHeight: 44)
+                        .id(exportDestination)
                 }
             } header: {
                 Text("書き出し")
@@ -153,6 +151,75 @@ struct YearView: View {
         exportNotice = nil
         csvDocument = LedgerCSV(items: items, defaults: Defaults(data: defaultsData), scope: scope)
         exportingCSV = true
+    }
+}
+
+/// Monthly profit bars whose month labels sit on the bar centers, with the selected month's amount in yen.
+private struct MonthlyProfitChart: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var selection: Int?
+    let months: [Totals]
+
+    var body: some View {
+        let month = selection ?? (months.firstIndex { $0.count > 0 } ?? 0) + 1
+        let profit = months[month - 1].profit
+        let axisMonths = textSize.isAccessibilitySize ? [1.0, 5.0, 9.0] : [1.0, 3.0, 5.0, 7.0, 9.0, 11.0]
+        Group {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(month)月の利益 \(yenText(profit))")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .accessibilityLabel(Text("\(month)月の利益、\(spokenProfit(profit))"))
+                    .accessibilityIdentifier("year-selected-profit")
+                Chart {
+                    ForEach(months.indices, id: \.self) { index in
+                        let number = index + 1
+                        let amount = months[index].profit
+                        BarMark(x: .value("月", Double(number)), y: .value("利益", amount))
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel(Text("\(number)月"))
+                            .accessibilityValue(Text(spokenProfit(amount)))
+                    }
+                    RuleMark(x: .value("月", Double(month)))
+                        .foregroundStyle(Color.primary)
+                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                        .accessibilityHidden(true)
+                }
+                .chartXScale(domain: 0.5...12.5, range: .plotDimension(padding: 0))
+                .chartXAxis {
+                    AxisMarks(values: axisMonths) { value in
+                        AxisValueLabel(centered: false, anchor: .top) {
+                            if let number = value.as(Double.self) { Text("\(Int(number))月") }
+                        }
+                    }
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(SpatialTapGesture().onEnded { tap in
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                let plot = geometry[plotFrame]
+                                guard plot.contains(tap.location),
+                                      let value = proxy.value(atX: tap.location.x - plot.minX, as: Double.self)
+                                else { return }
+                                let number = Int(value.rounded())
+                                if months.indices.contains(number - 1) { selection = number }
+                            })
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(height: 190)
+                .accessibilityIdentifier("year-profit-chart")
+            }
+            Picker("月を選ぶ", selection: Binding(get: { month }, set: { selection = $0 })) {
+                ForEach(1...months.count, id: \.self) { number in
+                    Text("\(number)月").tag(number)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("year-month-picker")
+        }
     }
 }
 

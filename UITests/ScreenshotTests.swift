@@ -204,13 +204,87 @@ final class ScreenshotTests: XCTestCase {
         verifyHomePeriods(in: app, usesMenu: false)
 
         verifyShipping(in: app, theme: theme)
-
-        tapHomeFooter("year-link", in: app)
-        capture("yearly-chart", theme: theme, when: app.descendants(matching: .any)["year-profit-chart"].firstMatch)
         app.terminate()
 
         // The Pro pass uses the real report. A clean free demo pass exercises the actual paywall.
         try capturePaywall(theme: theme, dark: theme == "dark")
+    }
+
+    @MainActor
+    func testLightYear() {
+        verifyYear(theme: "light", dark: false)
+    }
+
+    @MainActor
+    func testDarkYear() {
+        verifyYear(theme: "dark", dark: true)
+    }
+
+    @MainActor
+    func testAccessibilityLightYear() {
+        verifyYear(theme: "a11y", dark: false, size: "UICTContentSizeCategoryAccessibilityL")
+        verifyYear(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    @MainActor
+    func testAccessibilityDarkYear() {
+        verifyYear(theme: "a11y-dark", dark: true, size: "UICTContentSizeCategoryAccessibilityL")
+        verifyYear(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    /// Opens the annual report on the untouched November 2026 ledger, before any sale is edited.
+    @MainActor
+    private func verifyYear(theme: String?, dark: Bool, size: String? = nil) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--screenshot-demo", "--screenshot-inventory",
+                               "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        if dark { app.launchArguments.append("--screenshot-dark") }
+        if let size { app.launchArguments += ["-UIPreferredContentSizeCategoryName", size] }
+        app.launch()
+        defer { app.terminate() }
+        tapHomeFooter("year-link", in: app)
+
+        let exportLink = app.buttons["year-export-link"]
+        assertFullyVisible(exportLink, in: app)
+        let yearPicker = app.buttons["year-picker"]
+        XCTAssertTrue(yearPicker.exists)
+        if yearPicker.value as? String != "2026年" {
+            tap(yearPicker)
+            tap(app.buttons["2026年"])
+        }
+
+        let total = app.descendants(matching: .any)["year-profit"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(total.label, "年間の利益、プラス70,851円")
+        XCTAssertFalse(app.staticTexts["利益率"].exists)
+
+        let picker = app.buttons["year-month-picker"]
+        reveal(picker, in: app, fullyVisible: true)
+        tap(picker)
+        tap(app.buttons["2月"])
+        let selected = app.staticTexts["year-selected-profit"]
+        reveal(selected, in: app, towardBottom: false, fullyVisible: true)
+        XCTAssertEqual(selected.label, "2月の利益、プラス7,064円")
+
+        let chart = app.descendants(matching: .any)["year-profit-chart"].firstMatch
+        reveal(chart, in: app, fullyVisible: true)
+        // January is centered at 1/24 of the plot width; the y-axis labels sit on the trailing side.
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).tap()
+        XCTAssertEqual(selected.label, "1月の利益、プラス6,853円")
+        assertFullyVisible(selected, in: app)
+        if let theme { capture("yearly-chart", theme: theme, when: chart) }
+
+        reveal(exportLink, in: app, towardBottom: false, fullyVisible: true)
+        tap(exportLink)
+        let soldCSV = app.buttons["year-export-sold"]
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard soldCSV.exists, soldCSV.isHittable else { return false }
+            let frame = soldCSV.frame
+            return !frame.isEmpty && app.frame.contains(frame)
+                && frame.minY >= app.navigationBars.firstMatch.frame.maxY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 8), .completed)
+        XCTAssertEqual(soldCSV.label, "2026年の売却済みCSVを書き出す（22件）")
     }
 
     @MainActor

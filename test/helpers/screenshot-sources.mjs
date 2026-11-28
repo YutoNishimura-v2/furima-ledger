@@ -46,6 +46,10 @@ export function readPreviewReadme() {
   return readFileSync(new URL('../../docs/preview/README.md', import.meta.url), 'utf8');
 }
 
+export function readPreviewStyles() {
+  return readFileSync(new URL('../../tools/preview/preview.css', import.meta.url), 'utf8');
+}
+
 export function readAppStoreScreenshotInputs() {
   return {
     metadata: JSON.parse(readFileSync(new URL('../../docs/app-store/metadata.ja.json', import.meta.url), 'utf8')),

@@ -7,7 +7,7 @@
 
 - `home-390.png` — ホーム画面（`tools/preview/home.html`）
 - `sale-entry-390.png` — 売却記録画面（`tools/preview/sale-entry.html`）
-- `year-report-390.png` — 年間集計画面（`tools/preview/year-report.html`）
+- `year-report-390.png` は旧版の年間集計です。現在の年間集計は `tools/preview/year-report.html` で確認できます。
 - `paywall-390.png` — 購入画面（`tools/preview/paywall.html`）
 
 ## 再生成コマンド
