@@ -372,6 +372,7 @@ private struct InventoryView: View {
     @State private var onlyLongUnsold = false
     @State private var showingPaywall = false
     @State private var searchText = ""
+    @FocusState private var searchFocused: Bool
     @State private var reminderScheduled = false
     @State private var updatingReminder = false
     @State private var reminderNotice: String?
@@ -385,7 +386,7 @@ private struct InventoryView: View {
             ? AnyLayout(VStackLayout(alignment: .leading))
             : AnyLayout(HStackLayout())
         TimelineView(.everyMinute) { timeline in
-            let date = timeline.date
+            let date = ScreenshotDemo.inventoryCaptureDate ?? timeline.date
             let defaults = Defaults(data: defaultsData)
             let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let activeItems = items.filter { $0.isSample != true && $0.status.isActive }
@@ -398,19 +399,27 @@ private struct InventoryView: View {
                 InventoryRecord(createdAt: $0.createdAt, soldAt: $0.status == .sold ? $0.soldAt : nil)
             }
             let rate = Ledger.monthlySellThrough(records, asOf: date)
+            let rateText = rate?.formatted(.percent.precision(.fractionLength(0...1))) ?? "—"
             List {
-                DisclosureGroup {
-                    Text("今月の売却件数 ÷（今月の売却件数＋現在庫数）")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } label: {
-                    LabeledContent("今月の販売率", value: rate?.formatted(.percent.precision(.fractionLength(0...1))) ?? "—")
-                }
                 Section {
+                    TextField("商品名で検索", text: $searchText)
+                        .accessibilityIdentifier("inventory-search")
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .onSubmit { searchFocused = false }
                     Toggle("長く売れていない \(agedIDs.count)件", isOn: $onlyLongUnsold)
                         .accessibilityIdentifier("inventory-aging-filter")
                 } footer: {
                     if onlyLongUnsold { Text("登録から\(Ledger.longUnsoldDays)日を超えた商品") }
+                }
+                Section {
+                    DisclosureGroup {
+                        Text("今月の売却件数 ÷（今月の売却件数＋現在庫数）")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        LabeledContent("今月の販売率", value: rateText)
+                    }
                 }
                 Section {
                     if rows.isEmpty {
@@ -423,19 +432,26 @@ private struct InventoryView: View {
                         }
                     }
                     ForEach(rows) { item in
+                        let age = "在庫\(daysInStock(item, asOf: date))日"
+                        let market = defaults.marketplaceTitle(for: item.marketplaceKey)
                         itemLayout {
                             Button { edit(item) } label: {
-                                HStack {
-                                    ItemThumbnail(data: item.photoData)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(item.name).font(.headline)
-                                        Text("出品 \(yenText(item.listingPrice)) ・ \(defaults.marketplaceTitle(for: item.marketplaceKey))")
-                                            .font(.subheadline)
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                        Text("\(item.status.title) ・ 在庫\(daysInStock(item, asOf: date))日")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if onlyLongUnsold {
+                                        Text(age).font(.headline).monospacedDigit()
+                                    }
+                                    HStack {
+                                        ItemThumbnail(data: item.photoData)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(item.name).font(.headline)
+                                            Text("出品 \(yenText(item.listingPrice)) ・ \(market)")
+                                                .font(.subheadline)
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary)
+                                            Text(onlyLongUnsold ? item.status.title : "\(item.status.title) ・ \(age)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -443,7 +459,7 @@ private struct InventoryView: View {
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.primary)
-                            .accessibilityLabel(Text("\(item.name)、\(item.status.title)、出品価格\(yenText(item.listingPrice))、\(defaults.marketplaceTitle(for: item.marketplaceKey))、在庫\(daysInStock(item, asOf: date))日"))
+                            .accessibilityLabel(Text("\(item.name)、\(age)、\(item.status.title)、出品価格\(yenText(item.listingPrice))、\(market)"))
                             Button { sell(item) } label: {
                                 Text("売却").fontWeight(.semibold)
                                     .frame(minWidth: 44, minHeight: 44)
@@ -467,7 +483,8 @@ private struct InventoryView: View {
             }
         }
         .navigationTitle("在庫の確認")
-        .searchable(text: $searchText, prompt: "商品名で検索")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingPaywall = true } label: {

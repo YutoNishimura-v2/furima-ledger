@@ -402,12 +402,15 @@ test('active inventory can be searched by name and sold directly from the matchi
   assert.match(home, /InventoryView\(edit: \{ screen = \.item\(\$0\) \}, sell: \{ screen = \.sale\(\$0\) \}/u);
   assert.match(home, /let rows = activeItems\.filter[\s\S]+?item\.name\.localizedStandardContains\(term\)/u);
   assert.match(home, /ForEach\(rows\)[\s\S]+?Button \{ sell\(item\) \} label:/u);
-  assert.match(home, /\.searchable\(text: \$searchText, prompt: "商品名で検索"\)/u);
+  const inventory = home.split('struct InventoryView: View')[1];
+  assert.match(inventory, /List \{\s*Section \{\s*TextField\("商品名で検索", text: \$searchText\)/u);
+  assert.doesNotMatch(inventory, /\.searchable\(/u);
 });
 
 test('inventory rows show listing price and marketplace and offer a cancellable local reminder', () => {
   const inventory = home.split('struct InventoryView: View')[1];
-  assert.match(inventory, /Text\("出品 \\\(yenText\(item\.listingPrice\)\)[^"]+\\\(defaults\.marketplaceTitle\(for: item\.marketplaceKey\)\)"\)/u);
+  assert.match(inventory, /let market = defaults\.marketplaceTitle\(for: item\.marketplaceKey\)/u);
+  assert.match(inventory, /Text\("出品 \\\(yenText\(item\.listingPrice\)\)[^"]+\\\(market\)"\)/u);
   assert.match(inventory, /Button\(reminderScheduled \? "見直し通知を取り消す" : "24時間後に知らせる"\) \{\s*updatingReminder = true\s*Task \{ await updateReminder\(\) \}/u);
   assert.match(inventory, /let center = UNUserNotificationCenter\.current\(\)[\s\S]+?center\.removePendingNotificationRequests\(withIdentifiers: \[reminderID\]\)[\s\S]+?guard try await center\.requestAuthorization[\s\S]+?UNTimeIntervalNotificationTrigger\(timeInterval: 24 \* 60 \* 60, repeats: false\)[\s\S]+?try await center\.add\(UNNotificationRequest\(identifier: reminderID, content: content, trigger: trigger\)\)/u);
 });

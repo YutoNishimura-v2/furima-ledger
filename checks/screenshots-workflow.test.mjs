@@ -228,6 +228,7 @@ test('success preparation adds the accessibility captures to the existing light 
   );
   assert.deepEqual(accessibilityCaptures, [
     'a11y-home', 'a11y-dark-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold',
+    'a11y-inventory-aging', 'a11y-dark-inventory-aging',
     'a11y-paywall', 'a11y-dark-paywall', 'a11y-paywall-offers', 'a11y-dark-paywall-offers',
     'a11y-paywall-renewal', 'a11y-dark-paywall-renewal',
   ]);

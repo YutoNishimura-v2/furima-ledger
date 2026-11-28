@@ -5,6 +5,7 @@ import SwiftUI
 enum ScreenshotDemo {
     private enum SeedError: Error {
         case invalidSale(itemIndex: Int)
+        case invalidInventoryPhoto
     }
 
     private static func hasArgument(_ argument: String) -> Bool {
@@ -18,6 +19,10 @@ enum ScreenshotDemo {
     static let enabled = hasArgument("--screenshot-demo")
     static let startsEmpty = enabled && hasArgument("--empty-ledger")
     static let showsPaywall = enabled && hasArgument("--screenshot-paywall")
+    // Both appearances open the same untouched November ledger, regardless of the CI run date.
+    static let inventoryCaptureDate: Date? = enabled && hasArgument("--screenshot-inventory")
+        ? Ledger.calendar.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 12))
+        : nil
     static let unlocksPro = enabled && !showsPaywall
     static let defaults = enabled
         ? UserDefaults(suiteName: "app.furimaledger.screenshot-demo") ?? .standard
@@ -28,7 +33,7 @@ enum ScreenshotDemo {
     }
 
     @MainActor
-    static func seed(_ context: ModelContext, now: Date = .now) throws {
+    static func seed(_ context: ModelContext, now: Date = inventoryCaptureDate ?? .now) throws {
         guard !startsEmpty else { return }
         let calendar = Ledger.calendar
         let names = ["帆布トート", "文庫本セット", "リネンシャツ", "木製トレー", "花瓶",
@@ -44,6 +49,12 @@ enum ScreenshotDemo {
             let item = Item(name: name, purchaseCost: 500 + index * 40,
                             listingPrice: 2_400 + index * 110, marketplaceKey: marketplace.rawValue,
                             status: sold ? .sold : (index.isMultiple(of: 3) ? .inStock : .listed))
+            if inventoryCaptureDate != nil, index == 17 {
+                guard let photo = inventoryPhoto, ItemPhoto.preview(photo, maxPixels: 144) != nil else {
+                    throw SeedError.invalidInventoryPhoto
+                }
+                item.photoData = photo
+            }
             if sold {
                 let offset = (index - 18) % currentMonth
                 let date = offset == 0 ? now : calendar.date(byAdding: .month, value: -offset, to: monthStart)!

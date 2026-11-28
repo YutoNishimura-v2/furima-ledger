@@ -205,20 +205,95 @@ final class ScreenshotTests: XCTestCase {
 
         verifyShipping(in: app, theme: theme)
 
-        tapHomeFooter("inventory-link", in: app)
-        let aging = app.switches["inventory-aging-filter"]
-        tap(aging.switches.firstMatch.exists ? aging.switches.firstMatch : aging)
-        XCTAssertTrue(app.staticTexts["登録から30日を超えた商品"].waitForExistence(timeout: 8))
-        let oldest = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "85日")).firstMatch
-        capture("inventory-aging", theme: theme, when: oldest)
-        tap(app.navigationBars["在庫の確認"].buttons.firstMatch)
-
         tapHomeFooter("year-link", in: app)
         capture("yearly-chart", theme: theme, when: app.descendants(matching: .any)["year-profit-chart"].firstMatch)
         app.terminate()
 
         // The Pro pass uses the real report. A clean free demo pass exercises the actual paywall.
         try capturePaywall(theme: theme, dark: theme == "dark")
+    }
+
+    @MainActor
+    func testLightInventory() {
+        captureInventory(theme: "light", dark: false)
+    }
+
+    @MainActor
+    func testDarkInventory() {
+        captureInventory(theme: "dark", dark: true)
+    }
+
+    @MainActor
+    func testAccessibilityLightInventory() {
+        captureInventory(theme: "a11y", dark: false, size: "UICTContentSizeCategoryAccessibilityL")
+        captureInventory(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    @MainActor
+    func testAccessibilityDarkInventory() {
+        captureInventory(theme: "a11y-dark", dark: true, size: "UICTContentSizeCategoryAccessibilityL")
+        captureInventory(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    @MainActor
+    private func captureInventory(theme: String?, dark: Bool, size: String? = nil) {
+        let app = XCUIApplication()
+        app.launchArguments = ["--screenshot-demo", "--screenshot-inventory", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        if dark { app.launchArguments.append("--screenshot-dark") }
+        if let size { app.launchArguments += ["-UIPreferredContentSizeCategoryName", size] }
+        app.launch()
+        defer { app.terminate() }
+        tapHomeFooter("inventory-link", in: app)
+
+        let search = app.textFields["inventory-search"]
+        assertFullyVisible(search, in: app)
+        let aging = app.switches["inventory-aging-filter"]
+        tap(aging.switches.firstMatch.exists ? aging.switches.firstMatch : aging)
+        let rate = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ OR (label CONTAINS %@ AND (value == %@ OR label CONTAINS %@))",
+            "10%", "今月の販売率", "10%", "10%"
+        )).firstMatch
+        // The shared fixture has two November sales and eighteen unsold items.
+        XCTAssertTrue(rate.waitForExistence(timeout: 8), app.debugDescription)
+
+        let oldest = inventoryRow("コーヒーミル 18", age: 85, in: app)
+        let next = inventoryRow("革のポーチ 17", age: 80, in: app)
+        if size == nil {
+            for row in [oldest, next] {
+                assertFullyVisible(row, in: app)
+                XCTAssertGreaterThanOrEqual(row.frame.minY, search.frame.maxY)
+            }
+            XCTAssertLessThanOrEqual(oldest.frame.maxY, next.frame.minY)
+        } else {
+            reveal(oldest, in: app, fullyVisible: true)
+        }
+        if let theme { capture("inventory-aging", theme: theme, when: oldest) }
+        if size != nil {
+            reveal(next, in: app, fullyVisible: true)
+            reveal(search, in: app, towardBottom: false, fullyVisible: true)
+        }
+
+        tap(search)
+        search.typeText("18\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["取引完了前 1件"].waitForExistence(timeout: 8))
+        XCTAssertFalse(next.exists)
+        reveal(oldest, in: app, fullyVisible: true)
+        XCTAssertFalse(search.frame.intersects(oldest.frame))
+        reveal(search, in: app, towardBottom: false, fullyVisible: true)
+        tap(search)
+        let backspace = XCUIKeyboardKey.delete.rawValue
+        search.typeText(backspace + backspace + "\n")
+        XCTAssertTrue(app.staticTexts["取引完了前 11件"].waitForExistence(timeout: 8))
+
+        let last = inventoryRow("コーヒーミル", age: 35, in: app)
+        reveal(last, in: app, attempts: 32, fullyVisible: true)
+        tap(last)
+        XCTAssertTrue(app.navigationBars["商品を編集"].waitForExistence(timeout: 8))
+    }
+
+    private func inventoryRow(_ name: String, age: Int, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name)、在庫\(age)日、")).firstMatch
     }
 
     @MainActor
@@ -443,17 +518,23 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     private func reveal(
-        _ element: XCUIElement, in app: XCUIApplication, towardBottom: Bool = true, attempts: Int = 12
+        _ element: XCUIElement, in app: XCUIApplication, towardBottom: Bool = true, attempts: Int = 12,
+        fullyVisible: Bool = false
     ) {
         let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
         let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.56))
         let start = towardBottom ? lower : upper
         let end = towardBottom ? upper : lower
+        func visible() -> Bool {
+            guard element.exists && element.isHittable else { return false }
+            return !fullyVisible || (app.frame.contains(element.frame)
+                && element.frame.minY >= app.navigationBars.firstMatch.frame.maxY)
+        }
         for _ in 0..<attempts {
-            if element.exists && element.isHittable { return }
+            if visible() { return }
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        XCTAssertTrue(element.isHittable, "Control is outside the viewport: \(element)")
+        XCTAssertTrue(visible(), "Control is outside the viewport: \(element)")
     }
 
     @MainActor
