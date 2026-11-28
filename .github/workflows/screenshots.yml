@@ -123,24 +123,36 @@ jobs:
               "| 画面 | ライト | ダーク |",
               "| --- | --- | --- |",
           ]
+          def screenshot_link(name, label):
+              matches = [
+                  attachments / entry["exportedFileName"]
+                  for entry in entries
+                  if re.match(rf"^{re.escape(name)}(?:[_.]|$)", entry["suggestedHumanReadableName"])
+                  and entry["exportedFileName"].lower().endswith(".png")
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one PNG for {name}, got {len(matches)}")
+              with matches[0].open("rb") as file:
+                  if file.read(8) != b"\x89PNG\r\n\x1a\n":
+                      raise SystemExit(f"Invalid PNG for {name}")
+              shutil.copyfile(matches[0], output / f"{name}.png")
+              return f"![{label}]({name}.png)"
+
           for screen, title in screens:
-              links = []
-              for theme in ("light", "dark"):
-                  name = f"{theme}-{screen}"
-                  matches = [
-                      attachments / entry["exportedFileName"]
-                      for entry in entries
-                      if re.match(rf"^{re.escape(name)}(?:[_.]|$)", entry["suggestedHumanReadableName"])
-                      and entry["exportedFileName"].lower().endswith(".png")
-                  ]
-                  if len(matches) != 1:
-                      raise SystemExit(f"Expected one PNG for {name}, got {len(matches)}")
-                  with matches[0].open("rb") as file:
-                      if file.read(8) != b"\x89PNG\r\n\x1a\n":
-                          raise SystemExit(f"Invalid PNG for {name}")
-                  shutil.copyfile(matches[0], output / f"{name}.png")
-                  links.append(f"![{title}・{'ライト' if theme == 'light' else 'ダーク'}]({name}.png)")
+              links = [
+                  screenshot_link(f"light-{screen}", f"{title}・ライト"),
+                  screenshot_link(f"dark-{screen}", f"{title}・ダーク"),
+              ]
               index.append(f"| {title} | {' | '.join(links)} |")
+
+          index.extend([
+              "",
+              "## アクセシビリティ文字サイズ（ライト）",
+              "",
+              screenshot_link("a11y-home", "ホーム"),
+              "",
+              screenshot_link("a11y-mark-as-sold", "売却を記録"),
+          ])
           (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
           PY
           STEP

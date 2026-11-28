@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 final class ScreenshotTests: XCTestCase {
@@ -59,6 +60,82 @@ final class ScreenshotTests: XCTestCase {
         let sale = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", expectedLabel)).firstMatch
         XCTAssertTrue(sale.exists || sale.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(ProcessInfo.processInfo.systemUptime - started, 20)
+    }
+
+    @MainActor
+    func testAccessibilityScreens() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--screenshot-demo", "--empty-ledger", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+        ]
+        app.launch()
+
+        tap(app.buttons["売れた"])
+        let name = app.textFields["商品名"]
+        tap(name)
+        name.typeText("本")
+        let price = app.textFields["売価（円）"]
+        tap(price)
+        // With no expenses and the default 10% fee, this yields a profit of ¥11,520.
+        price.typeText("12800")
+        let preview = app.descendants(matching: .any)["sale-profit-preview"].firstMatch
+        if !preview.exists {
+            // An older fixture date can require the actual fee before the preview appears.
+            let fee = app.textFields["実際の手数料（円）"]
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+            for _ in 0..<4 {
+                if fee.exists && fee.isHittable { break }
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+            tap(fee)
+            fee.typeText("1280")
+        }
+        capture("mark-as-sold", theme: "a11y", when: preview)
+        XCTAssertTrue(preview.label.contains("プラス11,520円"))
+        tap(app.navigationBars["売却を記録"].buttons["完了"])
+
+        let profit = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "home-profit-link", "プラス11,520円"
+        )).firstMatch
+        XCTAssertTrue(profit.waitForExistence(timeout: 8), app.debugDescription)
+        let screen = app.frame
+        let frame = profit.frame
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertGreaterThanOrEqual(frame.minX, screen.minX)
+        XCTAssertLessThanOrEqual(frame.maxX, screen.maxX)
+
+        let screenshot = XCUIScreen.main.screenshot()
+        try assertRenderedProfit(in: screenshot, profitFrame: frame, screenFrame: screen)
+        attach(screenshot, named: "a11y-home")
+    }
+
+    @MainActor
+    private func assertRenderedProfit(
+        in screenshot: XCUIScreenshot, profitFrame: CGRect, screenFrame: CGRect
+    ) throws {
+        // Accessibility can report the full label even when the rendered text is clipped.
+        let visible = profitFrame.intersection(screenFrame)
+        XCTAssertFalse(visible.isEmpty)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["ja-JP", "en-US"]
+        request.usesLanguageCorrection = false
+        request.regionOfInterest = CGRect(
+            x: (visible.minX - screenFrame.minX) / screenFrame.width,
+            y: (screenFrame.maxY - visible.maxY) / screenFrame.height,
+            width: visible.width / screenFrame.width,
+            height: visible.height / screenFrame.height
+        )
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let lines = (request.results ?? []).flatMap { $0.topCandidates(3).map(\.string) }
+        XCTAssertTrue(lines.contains { line in
+            let text = line.precomposedStringWithCompatibilityMapping
+                .filter { !$0.isWhitespace && $0 != "," }
+            return text == "+¥11520"
+        }, "The complete profit must be visible in the Home profit row. Recognized: \(lines)")
     }
 
     @MainActor
@@ -141,8 +218,13 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     private func capture(_ name: String, theme: String, when element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing screenshot content: \(element)")
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "\(theme)-\(name)"
+        attach(XCUIScreen.main.screenshot(), named: "\(theme)-\(name)")
+    }
+
+    @MainActor
+    private func attach(_ screenshot: XCUIScreenshot, named name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }

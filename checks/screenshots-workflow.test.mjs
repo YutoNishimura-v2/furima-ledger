@@ -209,6 +209,25 @@ test('final failure step publishes ci-shots index.md, error lines, 150-line tail
   assert.match(script, /\(output \/ "index\.md"\)\.write_text/u);
 });
 
+test('success preparation adds both accessibility captures to the existing light and dark index', () => {
+  const prepareStep = steps.find((step) => step.id === 'prepare');
+  assert.ok(prepareStep, 'Expected screenshot preparation step');
+  const script = prepareStep.run;
+  const screens = Array.from(script.matchAll(/^    \("([a-z-]+)", "[^"]+"\),$/gmu), ([, screen]) => screen);
+  assert.deepEqual(screens, ['home', 'item-entry', 'mark-as-sold', 'inventory-aging', 'yearly-chart', 'paywall']);
+  assert.match(script, /screenshot_link\(f"light-\{screen\}"/u);
+  assert.match(script, /screenshot_link\(f"dark-\{screen\}"/u);
+  const accessibilitySection = /index\.extend\(\[([\s\S]*?)\]\)/u.exec(script)?.[1];
+  assert.ok(accessibilitySection, 'Expected an additional section in the index');
+  const accessibilityCaptures = Array.from(
+    accessibilitySection.matchAll(/screenshot_link\("(a11y-[a-z-]+)", "[^"]+"\)/gu),
+    ([, name]) => name,
+  );
+  assert.deepEqual(accessibilityCaptures, ['a11y-home', 'a11y-mark-as-sold']);
+  assert.match(script, /shutil\.copyfile\(matches\[0\], output \/ f"\{name\}\.png"\)/u);
+  assert.match(script, /return f"!\[\{label\}\]\(\{name\}\.png\)"/u);
+});
+
 test('branch push token and force-push logic exists once in the shared publish script', () => {
   const publishStep = steps.find((step) => step.name === 'Publish the orphan branch');
   const failureStep = steps[steps.length - 1];

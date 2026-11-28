@@ -23,7 +23,7 @@ xcodebuild -project FurimaLedger.xcodeproj -scheme FurimaLedger -destination 'ge
 
 ### スクリーンショット
 
-GitHub Actions の「iOS screenshots」は既定ブランチで実行します。iPhone シミュレータで6画面をライト・ダーク各1枚撮影し、成功時に `ci-shots` ブランチの `index.md` と PNG 12枚を更新します。このブランチは履歴のない単一コミットで毎回置き換わります。
+GitHub Actions の「iOS screenshots」は既定ブランチで実行します。iPhone シミュレータで6画面をライト・ダーク各1枚撮影し、アクセシビリティ文字サイズのライト表示でホームと初回の売却記録を撮影します。成功時に `ci-shots` ブランチの `index.md` と PNG 14枚を更新します。このブランチは履歴のない単一コミットで毎回置き換わります。
 
 Debug のシミュレータでは起動引数 `--screenshot-demo` で、3販売先・40件のサンプルとプロ機能を開きます。購入画面の撮影は無料状態で起動し直し、`Subscriptions.storekit` の料金を表示します。撮影データはメモリ内に保存されます。
 
