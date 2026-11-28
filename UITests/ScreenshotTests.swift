@@ -64,13 +64,26 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testAccessibilityScreens() throws {
+        try captureAccessibleHome(theme: "a11y", dark: false)
+    }
+
+    @MainActor
+    func testAccessibilityDarkHome() throws {
+        try captureAccessibleHome(theme: "a11y-dark", dark: true)
+    }
+
+    @MainActor
+    private func captureAccessibleHome(theme: String, dark: Bool) throws {
         let app = XCUIApplication()
         app.launchArguments = [
             "--screenshot-demo", "--empty-ledger", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
         ]
+        if dark { app.launchArguments.append("--screenshot-dark") }
         app.launch()
 
+        verifyHomePeriods(in: app, usesMenu: true)
+        assertFullyVisible(app.buttons["売れた"], in: app)
         tap(app.buttons["売れた"])
         let name = app.textFields["商品名"]
         tap(name)
@@ -96,7 +109,7 @@ final class ScreenshotTests: XCTestCase {
         tap(app.navigationBars["売却を記録"].buttons["完了"])
 
         let profit = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == %@ AND label CONTAINS %@", "home-profit-link", "プラス11,520円"
+            format: "identifier == %@ AND label CONTAINS %@", "home-profit", "プラス11,520円"
         )).firstMatch
         XCTAssertTrue(profit.waitForExistence(timeout: 8), app.debugDescription)
         let screen = app.frame
@@ -107,7 +120,18 @@ final class ScreenshotTests: XCTestCase {
 
         let screenshot = XCUIScreen.main.screenshot()
         try assertRenderedProfit(in: screenshot, profitFrame: frame, screenFrame: screen)
-        attach(screenshot, named: "a11y-home")
+        assertFullyVisible(app.buttons["売れた"], in: app)
+        attach(screenshot, named: "\(theme)-home")
+
+        app.terminate()
+        app.launchArguments = app.launchArguments.map {
+            $0 == "UICTContentSizeCategoryAccessibilityL" ? "UICTContentSizeCategoryAccessibilityXXXL" : $0
+        }
+        app.launch()
+        assertFullyVisible(app.buttons["売れた"], in: app)
+        verifyHomePeriods(in: app, usesMenu: true)
+        tap(app.buttons["売れた"])
+        XCTAssertTrue(app.navigationBars["売却を記録"].waitForExistence(timeout: 8))
     }
 
     @MainActor
@@ -171,11 +195,17 @@ final class ScreenshotTests: XCTestCase {
         let entry = app.navigationBars["商品を追加"]
         capture("item-entry", theme: theme, when: entry)
         tap(entry.buttons["閉じる"])
+        for name in ["帆布トート", "文庫本セット"] {
+            let item = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + "、")).firstMatch
+            assertFullyVisible(item, in: app)
+        }
+        assertFullyVisible(app.buttons["売れた"], in: app)
         capture("home", theme: theme, when: add)
+        verifyHomePeriods(in: app, usesMenu: false)
 
         verifyShipping(in: app, theme: theme)
 
-        tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
+        tapHomeFooter("inventory-link", in: app)
         let aging = app.switches["inventory-aging-filter"]
         tap(aging.switches.firstMatch.exists ? aging.switches.firstMatch : aging)
         XCTAssertTrue(app.staticTexts["登録から30日を超えた商品"].waitForExistence(timeout: 8))
@@ -183,7 +213,7 @@ final class ScreenshotTests: XCTestCase {
         capture("inventory-aging", theme: theme, when: oldest)
         tap(app.navigationBars["在庫の確認"].buttons.firstMatch)
 
-        tap(app.descendants(matching: .any)["year-link"].firstMatch)
+        tapHomeFooter("year-link", in: app)
         capture("yearly-chart", theme: theme, when: app.descendants(matching: .any)["year-profit-chart"].firstMatch)
         app.terminate()
 
@@ -191,7 +221,7 @@ final class ScreenshotTests: XCTestCase {
         app.launchArguments.append("--screenshot-paywall")
         app.launchEnvironment = try catalogEnvironment()
         app.launch()
-        tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
+        tapHomeFooter("inventory-link", in: app)
         tap(app.buttons["inventory-plan"])
         let paywall = app.navigationBars["フリマ台帳 プロ"]
         XCTAssertTrue(paywall.waitForExistence(timeout: 8), app.debugDescription)
@@ -215,6 +245,53 @@ final class ScreenshotTests: XCTestCase {
         let renewalFrame = renewal.frame
         XCTAssertTrue(!renewalFrame.isEmpty && viewport.contains(renewalFrame), "Renewal terms must be fully visible")
         capture("paywall", theme: theme, when: renewal)
+    }
+
+    @MainActor
+    private func verifyHomePeriods(in app: XCUIApplication, usesMenu: Bool) {
+        let menu = app.buttons["home-period-menu"]
+        assertHomeProfitHeading("月の利益", in: app)
+        if usesMenu {
+            assertFullyVisible(menu, in: app)
+            XCTAssertEqual(menu.value as? String, "今月")
+            tap(menu)
+        }
+        tap(app.buttons["今年"])
+        assertHomeProfitHeading("年の利益", in: app)
+        if usesMenu {
+            XCTAssertEqual(menu.value as? String, "今年")
+            tap(menu)
+        }
+        tap(app.buttons["今月"])
+        assertHomeProfitHeading("月の利益", in: app)
+    }
+
+    @MainActor
+    private func assertHomeProfitHeading(_ heading: String, in app: XCUIApplication) {
+        let profit = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "home-profit", heading
+        )).firstMatch
+        XCTAssertTrue(profit.waitForExistence(timeout: 8), "Missing profit heading: \(heading)")
+    }
+
+    @MainActor
+    private func assertFullyVisible(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing control: \(element)")
+        let frame = element.frame
+        let navigationBar = app.navigationBars.firstMatch
+        XCTAssertTrue(element.isHittable && !frame.isEmpty && app.frame.contains(frame)
+                      && frame.minY >= navigationBar.frame.maxY, "Clipped control: \(element)")
+    }
+
+    @MainActor
+    private func tapHomeFooter(_ identifier: String, in app: XCUIApplication) {
+        let link = app.descendants(matching: .any)[identifier].firstMatch
+        for _ in 0..<12 {
+            if link.exists && link.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(link.isHittable, "Home link is outside the viewport: \(identifier)")
+        tap(link)
     }
 
     @MainActor

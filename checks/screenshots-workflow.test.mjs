@@ -223,7 +223,9 @@ test('success preparation adds the accessibility captures to the existing light 
     accessibilitySection.matchAll(/screenshot_link\("(a11y-[a-z-]+)", "[^"]+"\)/gu),
     ([, name]) => name,
   );
-  assert.deepEqual(accessibilityCaptures, ['a11y-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold']);
+  assert.deepEqual(accessibilityCaptures, [
+    'a11y-home', 'a11y-dark-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold',
+  ]);
   assert.match(script, /shutil\.copyfile\(matches\[0\], output \/ f"\{name\}\.png"\)/u);
   assert.match(script, /return f"!\[\{label\}\]\(\{name\}\.png\)"/u);
 });

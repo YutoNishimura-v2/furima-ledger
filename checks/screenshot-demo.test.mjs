@@ -146,35 +146,29 @@ test('fee errors explain how to supply a zero fee and reject amounts above the s
   assert.match(saleEditor, /Ledger\.yen\(actualFee\)\.map \{ \$0 <= salePrice \} != true[\s\S]+?notice = "[^"]+売価[^"]*"\s*return/u);
 });
 
-test('the home list leads with profit as the largest text, followed by sales, margin, toggle, breakdown, and cards', () => {
+test('the home list shows only period profit in its first card and keeps the other metrics in disclosure', () => {
   const app = swift['FurimaLedger/FurimaLedgerApp.swift'];
   const domain = swift['LedgerDomain/Ledger.swift'];
   assert.match(app, /struct ProfitAmount: View[\s\S]+?\.font\(\.largeTitle\.weight\(\.semibold\)\)/u);
   const beforeList = home.split('var body: some View')[1].split('List {')[0];
   assert.match(beforeList, /TimelineView\(\.everyMinute\)/u);
+  assert.match(beforeList, /Ledger\.periodSummary\(sales, period: summaryPeriod, asOf: timeline\.date\)/u);
   const section = home.split('List {')[1].split('if let notice')[0];
-  assert.match(section, /Ledger\.periodSummary\(sales, period: summaryPeriod, asOf: timeline\.date\)/u);
-  const profitIndex = section.indexOf('ProfitAmount(');
-  const salesIndex = section.indexOf('Text("売上 \\(yenText(summary.current.sales))")');
-  const marginIndex = section.indexOf('Text(summary.marginChipText)');
-  const toggleIndex = section.indexOf('Picker("集計期間", selection: $summaryPeriod)');
-  const breakdownIndex = section.indexOf('BreakdownRow(title: "仕入れ"');
-  const cardsIndex = section.indexOf('SummaryMetricCard(');
-  assert.ok(profitIndex > 0, 'ProfitAmount must lead the home section');
-  assert.ok(salesIndex > profitIndex, 'Sales must sit under profit');
-  assert.ok(marginIndex > salesIndex, 'Margin chip must appear with sales');
-  assert.ok(toggleIndex > marginIndex, 'Month/year toggle must be present');
-  assert.ok(breakdownIndex > toggleIndex, 'Breakdown rows must follow toggle');
-  assert.ok(cardsIndex > breakdownIndex, 'Small metric cards must follow breakdown');
+  const [headline, actions] = section.trim().split(/\n\s+Section \{/u);
+  assert.match(headline, /^Section \{\s*ProfitAmount\(\s*title: Ledger\.periodTitle\(period: summaryPeriod, asOf: timeline\.date\),\s*amount: summary\.current\.profit\s*\)/u);
+  assert.doesNotMatch(headline, /\b(?:Text|Button|Picker|NavigationLink|DisclosureGroup)\(/u);
+  const [controls, details] = actions.split('DisclosureGroup("集計の内訳")');
+  assert.match(controls, /screen = \.quickSale[\s\S]+Text\("売れた"\)[\s\S]+periodControl/u);
+  assert.doesNotMatch(controls, /summary\.current/u);
+  assert.ok(details.includes('Text("売上 \\(yenText(summary.current.sales))")'));
+  assert.match(details, /Text\(summary\.marginChipText\)/u);
+  assert.match(details, /Ledger\.changeText\(summary\.change\.profit, period: summaryPeriod\)/u);
   for (const label of ['仕入れ', '送料', '手数料', '梱包']) {
-    assert.ok(section.includes(`BreakdownRow(title: "${label}"`), `Missing breakdown row ${label}`);
+    assert.ok(details.includes(`BreakdownRow(title: "${label}"`), `Missing breakdown row ${label}`);
   }
   for (const card of ['件数', '平均利益', '総費用']) {
-    assert.ok(section.includes(`title: "${card}"`), `Missing metric card ${card}`);
+    assert.ok(details.includes(`title: "${card}"`), `Missing metric card ${card}`);
   }
-  const headline = section.slice(profitIndex, toggleIndex);
-  assert.match(headline, /Ledger\.periodTitle\(period: summaryPeriod, asOf: timeline\.date\)/u);
-  assert.match(headline, /Ledger\.changeText\(summary\.change\.profit, period: summaryPeriod\)/u);
   assert.doesNotMatch(section, /title: "純利益"/u);
   assert.match(home, /Section\("取引履歴"\) \{\s*ForEach\(history\.prefix\(10\)\)/u);
   assert.match(home, /NavigationLink\("すべての取引履歴を見る"\) \{\s*List\(history\)/u);
@@ -185,13 +179,11 @@ test('the home list leads with profit as the largest text, followed by sales, ma
   assert.match(domain, /"利益率 \\\(marginText\)"/u);
 });
 
-test('home empty state shows one sentence and one add button when there are no sales', () => {
-  const emptyBranch = home.split('if summary.current.count == 0 {')[1].split('} else {')[0];
+test('the empty summary explains the absence of sales and shares the same quick sale action', () => {
+  const emptyBranch = home.split('if summary.current.count == 0 {')[1].split('}')[0];
   assert.equal([...emptyBranch.matchAll(/\bText\(/gu)].length, 1);
-  assert.equal([...emptyBranch.matchAll(/\bButton\(/gu)].length, 1);
   assert.match(emptyBranch, /まだありません。"\)/u);
-  assert.match(emptyBranch, /Button\("売上を記録する"\)/u);
-  assert.match(emptyBranch, /\.accessibilityIdentifier\("売れた"\)/u);
+  assert.equal([...home.matchAll(/\.accessibilityIdentifier\("売れた"\)/gu)].length, 1);
 });
 
 test('the sale profit preview is pinned at the top and deductions stay folded', () => {

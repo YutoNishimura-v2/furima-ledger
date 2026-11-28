@@ -151,6 +151,8 @@ jobs:
               "",
               screenshot_link("a11y-home", "ホーム・ライト"),
               "",
+              screenshot_link("a11y-dark-home", "ホーム・ダーク"),
+              "",
               screenshot_link("a11y-mark-as-sold", "売却を記録・ライト"),
               "",
               screenshot_link("a11y-dark-mark-as-sold", "売却を記録・ダーク"),

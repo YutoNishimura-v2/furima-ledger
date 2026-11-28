@@ -33,65 +33,49 @@ struct HomeView: View {
             : AnyLayout(HStackLayout())
         return NavigationStack {
             TimelineView(.everyMinute) { timeline in
+                let summary = Ledger.periodSummary(sales, period: summaryPeriod, asOf: timeline.date)
                 List {
                     Section {
-                        let summary = Ledger.periodSummary(sales, period: summaryPeriod, asOf: timeline.date)
-                        NavigationLink {
-                            if summaryPeriod == .month {
-                                MonthView(sales: sales) { screen = .quickSale }
-                            } else {
-                                YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale })
-                            }
+                        ProfitAmount(
+                            title: Ledger.periodTitle(period: summaryPeriod, asOf: timeline.date),
+                            amount: summary.current.profit
+                        )
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("home-profit")
+                    }
+                    Section {
+                        Button {
+                            screen = .quickSale
                         } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ProfitAmount(
-                                    title: Ledger.periodTitle(period: summaryPeriod, asOf: timeline.date),
-                                    amount: summary.current.profit
-                                )
-                                if summary.current.count > 0 || summary.previous.count > 0 {
-                                    Text(Ledger.changeText(summary.change.profit, period: summaryPeriod))
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                itemLayout {
-                                    Text("売上 \(yenText(summary.current.sales))")
-                                        .font(.headline)
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                                    Text(summary.marginChipText)
-                                        .font(.caption.weight(.semibold))
-                                        .monospacedDigit()
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                            Text("売れた")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("売れた")
+
+                        periodControl
+
+                        DisclosureGroup("集計の内訳") {
+                            NavigationLink(summaryPeriod == .month ? "月別の集計" : "年別の集計") {
+                                if summaryPeriod == .month {
+                                    MonthView(sales: sales) { screen = .quickSale }
+                                } else {
+                                    YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale })
                                 }
                             }
-                            .padding(.vertical, 6)
-                        }
-                        .accessibilityIdentifier("home-profit-link")
-
-                        Picker("集計期間", selection: $summaryPeriod) {
-                            ForEach(SummaryPeriod.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("home-period-toggle")
-
-                        if summary.current.count == 0 {
-                            VStack(alignment: .leading, spacing: 10) {
+                            if summary.current.count == 0 {
                                 Text(summaryPeriod == .month ? "今月の売上はまだありません。" : "今年の売上はまだありません。")
-                                    .font(.subheadline)
                                     .foregroundStyle(.secondary)
-                                Button("売上を記録する") { screen = .quickSale }
-                                    .buttonStyle(.borderedProminent)
-                                    .frame(minHeight: 44)
-                                    .accessibilityIdentifier("売れた")
                             }
-                            .padding(.vertical, 4)
-                        } else {
-                            DisclosureGroup("集計の内訳") {
+                            if summary.current.count > 0 || summary.previous.count > 0 {
+                                Text(Ledger.changeText(summary.change.profit, period: summaryPeriod))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if summary.current.count > 0 {
+                                Text("売上 \(yenText(summary.current.sales))")
+                                    .monospacedDigit()
+                                Text(summary.marginChipText)
+                                    .monospacedDigit()
                                 VStack(spacing: 6) {
                                     BreakdownRow(title: "仕入れ", amount: summary.current.cost, share: summary.costShareText)
                                     BreakdownRow(title: "送料", amount: summary.current.shipping, share: summary.shippingShareText)
@@ -126,15 +110,6 @@ struct HomeView: View {
                                 }
                                 .padding(.vertical, 4)
                             }
-
-                            Button {
-                                screen = .quickSale
-                            } label: {
-                                Label("売れた", systemImage: "plus")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("売れた")
                         }
                     }
                     if let notice { Text(notice).foregroundStyle(.red) }
@@ -199,24 +174,18 @@ struct HomeView: View {
                             }
                         }
                     }
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                itemLayout {
-                    NavigationLink("在庫の確認") {
-                        InventoryView(edit: { screen = .item($0) }, sell: { screen = .sale($0) }, add: { screen = .add })
-                    }
-                    .accessibilityIdentifier("inventory-link")
+                    Section {
+                        NavigationLink("在庫の確認") {
+                            InventoryView(edit: { screen = .item($0) }, sell: { screen = .sale($0) }, add: { screen = .add })
+                        }
+                        .accessibilityIdentifier("inventory-link")
 
-                    NavigationLink("年間集計・CSV") { YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale }) }
+                        NavigationLink("年間集計・CSV") {
+                            YearView(items: realItems, add: { screen = .add }, sell: { screen = .quickSale })
+                        }
                         .accessibilityIdentifier("year-link")
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
             }
             .navigationTitle("フリマ台帳")
             .toolbar {
@@ -257,33 +226,51 @@ struct HomeView: View {
         }
     }
 
-    private func statusFilters(_ items: [Item]) -> some View {
-        let counts = Dictionary(grouping: items, by: \.status).mapValues(\.count)
-        return ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                statusChip("すべて", count: items.count, status: nil)
-                ForEach(ItemStatus.allCases.filter(\.isActive)) { status in
-                    statusChip(status.title, count: counts[status, default: 0], status: status)
-                }
+    @ViewBuilder
+    private var periodControl: some View {
+        if dynamicTypeSize >= .xxLarge {
+            Menu {
+                periodPicker
+                    .pickerStyle(.inline)
+            } label: {
+                Label("集計期間：\(summaryPeriod.title)", systemImage: "calendar")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
+            .accessibilityLabel("集計期間")
+            .accessibilityValue(summaryPeriod.title)
+            .accessibilityIdentifier("home-period-menu")
+        } else {
+            periodPicker
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("home-period-toggle")
         }
-        .scrollIndicators(.hidden)
     }
 
-    private func statusChip(_ title: String, count: Int, status: ItemStatus?) -> some View {
-        let selected = statusFilter == status
-        return Button {
-            statusFilter = status
-        } label: {
-            Text("\(title) \(count)件")
-                .font(.subheadline)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(selected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1), in: Capsule())
+    private var periodPicker: some View {
+        Picker("集計期間", selection: $summaryPeriod) {
+            ForEach(SummaryPeriod.allCases) { option in
+                Text(option.title).tag(option)
+            }
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.primary)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func statusFilters(_ items: [Item]) -> some View {
+        let counts = Dictionary(grouping: items, by: \.status).mapValues(\.count)
+        let count = statusFilter.map { counts[$0, default: 0] } ?? items.count
+        return Menu {
+            Picker("商品の状態", selection: $statusFilter) {
+                Text("すべて \(items.count)件").tag(nil as ItemStatus?)
+                ForEach(ItemStatus.allCases.filter(\.isActive)) { status in
+                    Text("\(status.title) \(counts[status, default: 0])件").tag(Optional(status))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("\(statusFilter?.title ?? "すべて") \(count)件", systemImage: "line.3.horizontal.decrease.circle")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .accessibilityLabel("商品の状態で絞り込む")
+        .accessibilityValue("\(statusFilter?.title ?? "すべて") \(count)件")
     }
 
     private func itemLabel(_ item: Item, defaults: Defaults) -> some View {
