@@ -218,33 +218,113 @@ final class ScreenshotTests: XCTestCase {
         app.terminate()
 
         // The Pro pass uses the real report. A clean free demo pass exercises the actual paywall.
-        app.launchArguments.append("--screenshot-paywall")
+        try capturePaywall(theme: theme, dark: theme == "dark")
+    }
+
+    @MainActor
+    func testAccessibilityLightPaywall() throws {
+        try capturePaywall(theme: "a11y", dark: false, accessibilitySize: true)
+    }
+
+    @MainActor
+    func testAccessibilityDarkPaywall() throws {
+        try capturePaywall(theme: "a11y-dark", dark: true, accessibilitySize: true)
+    }
+
+    func testPaywallLabelMatchingAcceptsBothYenSigns() {
+        let fixtures = [
+            ("年額プラン、おすすめ、¥4,800 / 年", "¥4,800 / 年", "¥4,801 / 年", "¥4,800 / 月"),
+            ("月額プラン、¥480 / 月", "¥480 / 月", "¥481 / 月", "¥480 / 年"),
+            ("無料期間が終わると¥4,800 / 年で自動更新されます。",
+             "無料期間が終わると¥4,800 / 年で自動更新",
+             "無料期間が終わると¥4,801 / 年で自動更新",
+             "無料期間が終わると¥4,800 / 月で自動更新"),
+        ]
+        for (label, expected, wrongAmount, wrongInterval) in fixtures {
+            let fullWidthLabel = label.replacingOccurrences(of: "¥", with: "￥")
+            let fullWidthExpected = expected.replacingOccurrences(of: "¥", with: "￥")
+            XCTAssertTrue(paywallLabelContains(label, expected))
+            XCTAssertTrue(paywallLabelContains(fullWidthLabel, expected))
+            XCTAssertTrue(paywallLabelContains(label, fullWidthExpected))
+            XCTAssertFalse(paywallLabelContains(fullWidthLabel, wrongAmount))
+            XCTAssertFalse(paywallLabelContains(fullWidthLabel, wrongInterval))
+        }
+    }
+
+    private func paywallLabelContains(_ label: String, _ expected: String) -> Bool {
+        label.precomposedStringWithCompatibilityMapping
+            .contains(expected.precomposedStringWithCompatibilityMapping)
+    }
+
+    /// Captures the opening view, the plans with the purchase button, and the renewal terms with restore.
+    @MainActor
+    private func capturePaywall(theme: String, dark: Bool, accessibilitySize: Bool = false) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--screenshot-demo", "--screenshot-paywall", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        if dark { app.launchArguments.append("--screenshot-dark") }
+        if accessibilitySize {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        }
         app.launchEnvironment = try catalogEnvironment()
         app.launch()
         tapHomeFooter("inventory-link", in: app)
         tap(app.buttons["inventory-plan"])
         let paywall = app.navigationBars["フリマ台帳 プロ"]
         XCTAssertTrue(paywall.waitForExistence(timeout: 8), app.debugDescription)
-        // Form footers can be loaded on scroll and exposed without the Text view's identifier.
-        let renewal = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND (identifier == %@ OR label CONTAINS %@)",
-            "自動更新", "paywall-renewal-terms", "設定の「サブスクリプション」で解約してください。"
-        )).firstMatch
         let appFrame = app.frame
         let viewport = appFrame.divided(atDistance: paywall.frame.maxY - appFrame.minY, from: .minYEdge).remainder
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        for _ in 0..<4 {
-            if renewal.exists {
-                let frame = renewal.frame
-                if !frame.isEmpty && viewport.contains(frame) { break }
-            }
+
+        let free = app.staticTexts["paywall-free-heading"]
+        let pro = app.staticTexts["paywall-pro-heading"]
+        XCTAssertTrue(free.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(free.label, "無料")
+        XCTAssertEqual(pro.label, "プロ")
+        XCTAssertTrue(paywallShows([free, pro], in: viewport), "Plan headings must be below the navigation bar on opening")
+        let yearly = app.buttons["paywall-yearly"]
+        let monthly = app.buttons["paywall-monthly"]
+        if !accessibilitySize {
+            XCTAssertTrue(paywallShows([yearly, monthly], in: viewport), "Both prices must be visible on opening")
+        }
+        capture("paywall", theme: theme, when: free)
+
+        let purchase = app.buttons["paywall-purchase"]
+        let reason = app.staticTexts["撮影用のため、購入・復元はできません。"]
+        scrollPaywall(toShow: [yearly, monthly, purchase, reason], in: viewport, app: app)
+        XCTAssertTrue(paywallLabelContains(yearly.label, "¥4,800 / 年"), yearly.label)
+        XCTAssertTrue(paywallLabelContains(monthly.label, "¥480 / 月"), monthly.label)
+        XCTAssertFalse(purchase.isEnabled)
+        XCTAssertEqual(purchase.label, "14日間の無料体験を始める")
+        capture("paywall-offers", theme: theme, when: reason)
+
+        let renewal = app.staticTexts["paywall-renewal-terms"]
+        let restore = app.buttons["購入を復元"]
+        scrollPaywall(toShow: [reason, renewal, restore], in: viewport, app: app)
+        for text in ["無料期間が終わると¥4,800 / 年で自動更新", "Apple Accountに請求", "24時間前まで"] {
+            XCTAssertTrue(paywallLabelContains(renewal.label, text), renewal.label)
+        }
+        XCTAssertFalse(restore.isEnabled)
+        capture("paywall-renewal", theme: theme, when: restore)
+    }
+
+    @MainActor
+    private func paywallShows(_ elements: [XCUIElement], in viewport: CGRect) -> Bool {
+        elements.allSatisfy { element in
+            guard element.exists else { return false }
+            let frame = element.frame
+            return !frame.isEmpty && viewport.contains(frame)
+        }
+    }
+
+    /// Scrolls in small steps so a group taller than half the screen is not skipped.
+    @MainActor
+    private func scrollPaywall(toShow elements: [XCUIElement], in viewport: CGRect, app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
+        for _ in 0..<30 {
+            if paywallShows(elements, in: viewport) { return }
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
-        XCTAssertTrue(renewal.waitForExistence(timeout: 8), app.debugDescription)
-        let renewalFrame = renewal.frame
-        XCTAssertTrue(!renewalFrame.isEmpty && viewport.contains(renewalFrame), "Renewal terms must be fully visible")
-        capture("paywall", theme: theme, when: renewal)
+        XCTAssertTrue(paywallShows(elements, in: viewport), app.debugDescription)
     }
 
     @MainActor

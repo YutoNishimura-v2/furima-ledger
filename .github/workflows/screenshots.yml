@@ -111,6 +111,8 @@ jobs:
               ("inventory-aging", "長期在庫"),
               ("yearly-chart", "年間集計"),
               ("paywall", "プロプラン"),
+              ("paywall-offers", "プロプランの料金・購入"),
+              ("paywall-renewal", "プロプランの更新・復元"),
           ]
           manifest = json.loads((attachments / "manifest.json").read_text(encoding="utf-8"))
           entries = [entry for test in manifest for entry in test["attachments"]]
@@ -156,6 +158,18 @@ jobs:
               screenshot_link("a11y-mark-as-sold", "売却を記録・ライト"),
               "",
               screenshot_link("a11y-dark-mark-as-sold", "売却を記録・ダーク"),
+              "",
+              screenshot_link("a11y-paywall", "プロプラン・ライト"),
+              "",
+              screenshot_link("a11y-dark-paywall", "プロプラン・ダーク"),
+              "",
+              screenshot_link("a11y-paywall-offers", "プロプランの料金・購入・ライト"),
+              "",
+              screenshot_link("a11y-dark-paywall-offers", "プロプランの料金・購入・ダーク"),
+              "",
+              screenshot_link("a11y-paywall-renewal", "プロプランの更新・復元・ライト"),
+              "",
+              screenshot_link("a11y-dark-paywall-renewal", "プロプランの更新・復元・ダーク"),
           ])
           (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
           PY

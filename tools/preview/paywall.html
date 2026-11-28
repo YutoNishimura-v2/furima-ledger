@@ -17,7 +17,7 @@
     .plan-offer .secondary { color: #48484a; }
     .plan-offer svg { flex-shrink: 0; }
     .trial-note { margin: 0 16px 6px; font-size: 15px; }
-    .plan-renewal { color: #48484a; }
+    .plan-renewal { color: inherit; }
     .plan-actions, .plan-legal { margin-top: 12px; }
   </style>
 </head>
@@ -51,8 +51,6 @@
           <div class="row-headline">年額プラン</div>
           <div class="row-footnote accent">おすすめ</div>
           <div class="row-title2 mono">¥4,800 / 年</div>
-          <div class="row-footnote secondary mono">月あたり約¥400・月額プラン12か月分より約17%お得</div>
-          <div class="row-footnote secondary">最初の14日間無料</div>
         </div>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="10" fill="#007aff"></circle>
@@ -68,6 +66,10 @@
           <circle cx="12" cy="12" r="9.25" fill="none" stroke="#007aff" stroke-width="1.5"></circle>
         </svg>
       </div>
+      <details class="row plan-savings">
+        <summary class="row-title">年額プランの内訳</summary>
+        <p class="row-subheadline mono">月あたり約¥400・月額プラン12か月分より約17%お得</p>
+      </details>
     </section>
 
     <section class="plan-actions">
@@ -75,8 +77,8 @@
       <div class="row" style="padding: 8px 12px;">
         <div class="btn-prominent">14日間の無料体験を始める</div>
       </div>
+      <p class="trial-note plan-renewal">無料期間が終わると¥4,800 / 年で自動更新され、Apple Accountに請求されます。更新を止めるには、期間終了の24時間前までに設定の「サブスクリプション」で解約してください。</p>
     </section>
-    <p class="section-footer plan-renewal">無料期間が終わると¥4,800 / 年で自動更新され、Apple Accountに請求されます。更新を止めるには、期間終了の24時間前までに設定の「サブスクリプション」で解約してください。</p>
 
     <section class="card plan-legal">
       <div class="row">

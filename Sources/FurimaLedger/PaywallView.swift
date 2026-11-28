@@ -6,6 +6,7 @@ import SwiftUI
 struct PaywallView: View {
     @Environment(SubscriptionStore.self) private var subscriptions
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selected = SubscriptionOffer.yearly
     @State private var products: [String: Product] = [:]
     @State private var hasYearlyTrial = false
@@ -17,6 +18,7 @@ struct PaywallView: View {
     var fromItemLimit = false
     var fromAnnualReport = false
     private var isDemo: Bool { ScreenshotDemo.showsPaywall }
+    private let demoNotice = "撮影用のため、購入・復元はできません。"
 
     var body: some View {
         NavigationStack {
@@ -43,6 +45,11 @@ struct PaywallView: View {
                         ForEach(SubscriptionOffer.allCases.reversed()) { offer in
                             offerRow(offer)
                         }
+                        if let yearlySavingsText {
+                            DisclosureGroup("年額プランの内訳") {
+                                Text(yearlySavingsText).font(.subheadline)
+                            }
+                        }
                         if loading {
                             ProgressView("料金を取得中")
                         } else if !isDemo && products.count != SubscriptionOffer.allCases.count {
@@ -65,8 +72,16 @@ struct PaywallView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(isDemo || loading || busy || products[selected.id] == nil)
-                    } footer: {
+                        .accessibilityIdentifier("paywall-purchase")
+                        .listRowSeparator(.hidden)
+                        if isDemo {
+                            Text(demoNotice)
+                                .font(.subheadline)
+                                .listRowSeparator(.hidden)
+                        }
                         Text(renewalTerms)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("paywall-renewal-terms")
                     }
                 }
@@ -93,9 +108,9 @@ struct PaywallView: View {
     private var planComparison: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow {
-                Text("機能")
-                Text("無料")
-                Text("プロ")
+                if !stacksFeatures { Text("機能") }
+                Text("無料").accessibilityIdentifier("paywall-free-heading")
+                Text("プロ").accessibilityIdentifier("paywall-pro-heading")
             }
             .fontWeight(.semibold)
             Divider()
@@ -109,11 +124,19 @@ struct PaywallView: View {
         .padding(.top, 4)
     }
 
+    /// At accessibility sizes the feature name takes its own line so the two plan columns stay readable.
+    private var stacksFeatures: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    @ViewBuilder
     private func comparisonRow(_ feature: String, free: String = "対象外", pro: String = "利用可") -> some View {
-        GridRow {
+        if stacksFeatures {
             Text(feature)
+                .fontWeight(.semibold)
+                .accessibilityHidden(true)
+        }
+        GridRow {
+            if !stacksFeatures { Text(feature) }
             Text(free)
-                .foregroundStyle(.secondary)
                 .accessibilityLabel(Text("\(feature)、無料 \(free)"))
             Text(pro)
                 .fontWeight(.medium)
@@ -125,7 +148,7 @@ struct PaywallView: View {
         Button {
             selected = offer
         } label: {
-            HStack {
+            HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(offer.title).font(.headline)
                     if offer == .yearly {
@@ -137,18 +160,7 @@ struct PaywallView: View {
                         Text("\(price) / \(offer.interval)")
                             .font(.title3.weight(.semibold))
                             .monospacedDigit()
-                        if offer == .yearly {
-                            if let yearlySavingsText {
-                                Text(yearlySavingsText)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if hasYearlyTrial {
-                                Text("最初の14日間無料")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if !loading {
                         Text("料金を取得できませんでした").foregroundStyle(.secondary)
                     }
@@ -170,6 +182,7 @@ struct PaywallView: View {
         .buttonStyle(.plain)
         .listRowSeparator(.hidden)
         .foregroundStyle(.primary)
+        .accessibilityIdentifier(offer == .yearly ? "paywall-yearly" : "paywall-monthly")
         .accessibilityAddTraits(selected == offer ? .isSelected : [])
         .disabled(busy)
     }

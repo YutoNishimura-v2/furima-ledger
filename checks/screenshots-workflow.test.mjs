@@ -174,7 +174,7 @@ test('simulator setup keeps the battery status bar override using a supported st
   assert.match(override ?? '', /\bstatus_bar\s+"\$udid"\s+override\b.*--batteryState discharging\s+--batteryLevel 100\b/u);
 });
 
-test('success preparation writes index.md starting with 成功 and commit SHA and keeps all six screens', () => {
+test('success preparation writes index.md starting with 成功 and commit SHA and keeps every screen', () => {
   const prepareStep = steps.find((step) => step.name === 'Prepare the screenshot branch');
   assert.ok(prepareStep, 'Expected Prepare the screenshot branch step');
   assert.match(prepareStep.run, /f"成功 \{sha\}"/u);
@@ -214,7 +214,10 @@ test('success preparation adds the accessibility captures to the existing light 
   assert.ok(prepareStep, 'Expected screenshot preparation step');
   const script = prepareStep.run;
   const screens = Array.from(script.matchAll(/^    \("([a-z-]+)", "[^"]+"\),$/gmu), ([, screen]) => screen);
-  assert.deepEqual(screens, ['home', 'item-entry', 'mark-as-sold', 'inventory-aging', 'yearly-chart', 'paywall']);
+  assert.deepEqual(screens, [
+    'home', 'item-entry', 'mark-as-sold', 'inventory-aging', 'yearly-chart',
+    'paywall', 'paywall-offers', 'paywall-renewal',
+  ]);
   assert.match(script, /screenshot_link\(f"light-\{screen\}"/u);
   assert.match(script, /screenshot_link\(f"dark-\{screen\}"/u);
   const accessibilitySection = /index\.extend\(\[([\s\S]*?)\]\)/u.exec(script)?.[1];
@@ -225,6 +228,8 @@ test('success preparation adds the accessibility captures to the existing light 
   );
   assert.deepEqual(accessibilityCaptures, [
     'a11y-home', 'a11y-dark-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold',
+    'a11y-paywall', 'a11y-dark-paywall', 'a11y-paywall-offers', 'a11y-dark-paywall-offers',
+    'a11y-paywall-renewal', 'a11y-dark-paywall-renewal',
   ]);
   assert.match(script, /shutil\.copyfile\(matches\[0\], output \/ f"\{name\}\.png"\)/u);
   assert.match(script, /return f"!\[\{label\}\]\(\{name\}\.png\)"/u);

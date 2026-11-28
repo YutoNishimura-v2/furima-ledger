@@ -217,7 +217,28 @@ const year = swift['FurimaLedger/YearView.swift'];
 const paywall = swift['FurimaLedger/PaywallView.swift'];
 
 test('paywall closes the grid row and its helper before declaring the offer row', () => {
-  assert.match(paywall, /private func comparisonRow\([^\n]+\{\s*GridRow \{[^{}]*\r?\n {8}\}\r?\n {4}\}\s+private func offerRow/u);
+  assert.match(paywall, /private func comparisonRow\([^\n]+\{\s*if stacksFeatures \{[^{}]+\}\s*GridRow \{\s*if !stacksFeatures \{ Text\(feature\) \}[^{}]*\r?\n {8}\}\r?\n {4}\}\s+private func offerRow/u);
+});
+
+test('the paywall keeps demo prices separate from StoreKit purchase availability', () => {
+  assert.match(paywall, /private func displayPrice[\s\S]+?if isDemo \{[\s\S]+?environment\[offer\.id\][\s\S]+?return value\.map\(yenText\)\s*\}\s*return products\[offer\.id\]\?\.displayPrice/u);
+  assert.match(paywall, /\.disabled\(isDemo \|\| loading \|\| busy \|\| products\[selected\.id\] == nil\)/u);
+  assert.match(paywall, /if isDemo \{\s*Text\(demoNotice\)/u);
+  assert.match(paywall, /Text\("無料"\)\.accessibilityIdentifier\("paywall-free-heading"\)/u);
+});
+
+test('both offers and the renewal terms use compatibility mapping for their labels', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  assert.ok(/label\.precomposedStringWithCompatibilityMapping\s*\.contains\(expected\.precomposedStringWithCompatibilityMapping\)/u.test(uiTests),
+    'The actual label and expected text must both normalize Japanese yen glyphs');
+  assert.ok(uiTests.includes('paywallLabelContains(yearly.label, "¥4,800 / 年")'));
+  assert.ok(uiTests.includes('paywallLabelContains(monthly.label, "¥480 / 月")'));
+  assert.ok(/for text in \["無料期間が終わると¥4,800 \/ 年で自動更新"[^\n]*\{\s*XCTAssertTrue\(paywallLabelContains\(renewal\.label, text\)/u.test(uiTests));
+});
+
+test('the renewal capture keeps the disabled restore explanation in view', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  assert.ok(/scrollPaywall\(toShow: \[reason, renewal, restore\], in: viewport, app: app\)[\s\S]+?capture\("paywall-renewal", theme: theme, when: restore\)/u.test(uiTests));
 });
 
 test('the App Store listing describes the free annual report and both Pro restrictions', () => {
@@ -257,7 +278,7 @@ test('report paywall leads with annual totals and CSV', () => {
   assert.match(paywall, /Text\(fromAnnualReport \? "過去の年の集計・CSV書き出し" : "商品を上限なく登録"\)/u);
   assert.match(paywall, /Text\("在庫登録の上限なし、年次CSV、利益ウィジェット"\)/u);
   assert.match(paywall, /Text\(purchaseTitle\)\s*\.frame\(maxWidth: \.infinity, minHeight: 48\)\s*\}\s*\.buttonStyle\(\.borderedProminent\)/u);
-  assert.match(paywall, /if offer == \.yearly \{\s*if let yearlySavingsText \{\s*Text\(yearlySavingsText\)/u);
+  assert.match(paywall, /if let yearlySavingsText \{\s*DisclosureGroup\("年額プランの内訳"\) \{\s*Text\(yearlySavingsText\)/u);
   assert.match(paywall, /let equivalent = yearlyPrice \/ 12/u);
   assert.match(paywall, /equivalent\.formatted\(yearlyProduct\.priceFormatStyle\)/u);
   assert.match(paywall, /private func demoPrice[\s\S]+?guard isDemo, let value = ProcessInfo\.processInfo\.environment/u);
