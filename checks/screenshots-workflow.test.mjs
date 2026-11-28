@@ -209,7 +209,7 @@ test('final failure step publishes ci-shots index.md, error lines, 150-line tail
   assert.match(script, /\(output \/ "index\.md"\)\.write_text/u);
 });
 
-test('success preparation adds both accessibility captures to the existing light and dark index', () => {
+test('success preparation adds the accessibility captures to the existing light and dark index', () => {
   const prepareStep = steps.find((step) => step.id === 'prepare');
   assert.ok(prepareStep, 'Expected screenshot preparation step');
   const script = prepareStep.run;
@@ -223,7 +223,7 @@ test('success preparation adds both accessibility captures to the existing light
     accessibilitySection.matchAll(/screenshot_link\("(a11y-[a-z-]+)", "[^"]+"\)/gu),
     ([, name]) => name,
   );
-  assert.deepEqual(accessibilityCaptures, ['a11y-home', 'a11y-mark-as-sold']);
+  assert.deepEqual(accessibilityCaptures, ['a11y-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold']);
   assert.match(script, /shutil\.copyfile\(matches\[0\], output \/ f"\{name\}\.png"\)/u);
   assert.match(script, /return f"!\[\{label\}\]\(\{name\}\.png\)"/u);
 });

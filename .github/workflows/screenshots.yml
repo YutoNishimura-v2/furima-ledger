@@ -147,11 +147,13 @@ jobs:
 
           index.extend([
               "",
-              "## アクセシビリティ文字サイズ（ライト）",
+              "## アクセシビリティ文字サイズ",
               "",
-              screenshot_link("a11y-home", "ホーム"),
+              screenshot_link("a11y-home", "ホーム・ライト"),
               "",
-              screenshot_link("a11y-mark-as-sold", "売却を記録"),
+              screenshot_link("a11y-mark-as-sold", "売却を記録・ライト"),
+              "",
+              screenshot_link("a11y-dark-mark-as-sold", "売却を記録・ダーク"),
           ])
           (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
           PY

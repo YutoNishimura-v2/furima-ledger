@@ -181,6 +181,8 @@ struct SaleEditor: View {
     @State private var feeRate: String
     @State private var actualFee: String
     @State private var shippingOverride: String?
+    @State private var shippingWasEntered: Bool?
+    @FocusState private var editingShipping: Bool
     @State private var packing: String
     @State private var purchase = ""
     @State private var notice: String?
@@ -210,6 +212,7 @@ struct SaleEditor: View {
         _feeRate = State(initialValue: sale?.feeRate.map(Ledger.rateText) ?? "")
         _actualFee = State(initialValue: sale?.actualFee.map { String($0) } ?? "")
         _shippingOverride = State(initialValue: sale.map { String($0.shipping) })
+        _shippingWasEntered = State(initialValue: sale == nil ? false : item?.shippingWasEntered)
         _packing = State(initialValue: sale.flatMap { $0.packing > 0 ? String($0.packing) : nil } ?? "")
         _purchase = State(initialValue: item.map { String($0.purchaseCost) } ?? "")
         _date = State(initialValue: sale?.date ?? .now)
@@ -224,8 +227,24 @@ struct SaleEditor: View {
 
     private var presetCost: Int { presetCost(for: method) }
 
+    private var presetShippingText: String { presetCost == 0 ? "" : String(presetCost) }
+
     private var shipping: String {
-        shippingOverride ?? (presetCost == 0 ? "" : String(presetCost))
+        shippingOverride ?? presetShippingText
+    }
+
+    private var usesPresetShipping: Bool { shippingOverride?.isEmpty != false }
+
+    private var shippingCost: Int? {
+        usesPresetShipping ? presetCost : Ledger.yen(shipping)
+    }
+
+    private var displayedShippingMethod: ShippingMethod {
+        shippingCost.map { Item.shippingMethod(method, for: $0) } ?? method
+    }
+
+    private func shippingTitle(_ option: ShippingMethod) -> String {
+        option == .other ? "手入力" : option.title
     }
 
     private func presetCost(for option: ShippingMethod) -> Int {
@@ -267,8 +286,19 @@ struct SaleEditor: View {
     }
 
     private var shippingField: some View {
-        YenField(title: "送料（円）", value: Binding(get: { shipping }, set: { shippingOverride = $0 }))
+        LabeledContent {
+            TextField(presetCost == 0 ? "0" : presetShippingText, text: Binding(get: { shipping }, set: { value in
+                shippingOverride = value
+                shippingWasEntered = !value.isEmpty
+            }))
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.trailing)
+            .focused($editingShipping)
+            .accessibilityLabel("送料（円）")
             .accessibilityIdentifier("sale-shipping")
+        } label: {
+            Text("送料（円）")
+        }
     }
 
     private var recentShipping: (method: ShippingMethod, amount: Int)? {
@@ -325,7 +355,7 @@ struct SaleEditor: View {
 
     private var sale: Sale? {
         guard let price = Ledger.yen(price, minimum: minimumPrice),
-              shipping.isEmpty || Ledger.yen(shipping) != nil,
+              let shippingCost,
               packing.isEmpty || Ledger.yen(packing) != nil,
               actualFee.isEmpty || Ledger.yen(actualFee) != nil,
               original == nil || feeRate.isEmpty || Ledger.rate(feeRate) != nil,
@@ -335,8 +365,8 @@ struct SaleEditor: View {
         } else {
             rule?.effectiveFrom
         }
-        return Sale(date: date, price: price, feeRate: appliedRate, method: method,
-                    presetCost: presetCost, manualCost: shippingOverride.flatMap { Ledger.yen($0) },
+        return Sale(date: date, price: price, feeRate: appliedRate, method: displayedShippingMethod,
+                    manualCost: shippingCost,
                     cost: cost,
                     packing: Ledger.yen(packing) ?? 0,
                     rounding: usesFeeEstimate ? .estimatedDown : rounding, effectiveFrom: effectiveFrom,
@@ -344,6 +374,16 @@ struct SaleEditor: View {
     }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            form.onChange(of: editingShipping) { _, editing in
+                if editing {
+                    withAnimation { scroll.scrollTo("sale-shipping-method", anchor: .top) }
+                }
+            }
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 if let item, original == nil {
@@ -371,22 +411,48 @@ struct SaleEditor: View {
                         usesEstimatedFee = false
                     }
                 }
-                Picker("配送方法", selection: Binding(get: { method }, set: { option in
-                    method = option
-                    shippingOverride = nil
-                })) {
+            }
+            Section {
+                Menu {
                     ForEach(ShippingMethod.allCases) { option in
-                        let cost = presetCost(for: option)
-                        if (option == .none || option == .other) && cost == 0 {
-                            Text(option.title).tag(option)
-                        } else {
-                            let suffix = presetLabel(for: option) == "目安" ? "（目安）" : ""
-                            Text("\(option.title)・\(yenText(cost))\(suffix)").tag(option)
+                        Button {
+                            editingShipping = false
+                            if keepsManualShipping(for: option) { return }
+                            method = option
+                            shippingOverride = nil
+                            shippingWasEntered = false
+                        } label: {
+                            let label = shippingMenuLabel(for: option)
+                            if option == displayedShippingMethod {
+                                Label(label, systemImage: "checkmark")
+                            } else {
+                                Text(label)
+                            }
                         }
                     }
+                } label: {
+                    LabeledContent {
+                        Label(shippingTitle(displayedShippingMethod), systemImage: "chevron.up.chevron.down")
+                            .foregroundStyle(.primary)
+                    } label: {
+                        Text("配送方法")
+                    }
                 }
-                YenField(title: "梱包費（任意・円）", value: $packing)
+                .accessibilityLabel("配送方法")
+                .accessibilityValue(shippingTitle(displayedShippingMethod))
+                .accessibilityIdentifier("sale-shipping-method")
+                .id("sale-shipping-method")
                 shippingField
+            } footer: {
+                if usesPresetShipping {
+                    if method == .other && presetCost == 0 {
+                        Text("送料が空欄の場合は0円で計算します。")
+                    } else if let label = presetLabel(for: method) {
+                        Text("送料の初期値は\(yenText(presetCost))（\(label)）です。")
+                    }
+                }
+            }
+            Section {
                 if requiresActualFee {
                     YenField(title: "実際の手数料（円）", value: $actualFee)
                     if let estimatedFee, actualFee.isEmpty {
@@ -397,19 +463,13 @@ struct SaleEditor: View {
                     Text("\(feeConfirmation)。実際の金額は取引画面で確認できます。手数料が無料なら0円を入力してください。")
                         .font(.footnote)
                 }
-            } footer: {
-                if shippingOverride == nil || shipping.isEmpty {
-                    if method == .other && presetCost == 0 {
-                        Text("送料が空欄の場合は0円で計算します。")
-                    } else if let label = presetLabel(for: method) {
-                        Text("送料の初期値は\(yenText(presetCost))（\(label)）です。")
-                    }
-                }
+                YenField(title: "梱包費（任意・円）", value: $packing)
             }
             if original == nil, shipping.isEmpty, let recentShipping {
                 Button("前回の送料 \(yenText(recentShipping.amount))を使う") {
                     method = recentShipping.method
                     shippingOverride = String(recentShipping.amount)
+                    shippingWasEntered = true
                 }
                 .frame(minHeight: 44)
             }
@@ -432,7 +492,7 @@ struct SaleEditor: View {
                 DisclosureGroup("利益の内訳") {
                     Text(feeDescription(sale)).font(.footnote)
                     LabeledContent("手数料", value: yenText(sale.fee))
-                    let presetSuffix = (shippingOverride == nil || shipping.isEmpty)
+                    let presetSuffix = usesPresetShipping
                         ? presetLabel(for: method).map { "（\($0)）" } ?? "" : ""
                     LabeledContent("送料", value: "\(yenText(sale.shipping))\(presetSuffix)")
                     LabeledContent("仕入れ値", value: yenText(sale.cost))
@@ -465,6 +525,13 @@ struct SaleEditor: View {
                     .background(.regularMaterial)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if editingShipping {
+                Button("キーボードを閉じる") { editingShipping = false }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(.regularMaterial)
+            }
+        }
         .navigationTitle(original != nil ? "売却内容を修正" : "売却を記録")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: marketplaceKey) { loadRecentShipping() }
@@ -476,6 +543,17 @@ struct SaleEditor: View {
                 Button(original == nil ? "完了" : "保存") { submit() }
             }
         }
+    }
+
+    private func keepsManualShipping(for option: ShippingMethod) -> Bool {
+        option == .other && option == displayedShippingMethod && !usesPresetShipping
+    }
+
+    private func shippingMenuLabel(for option: ShippingMethod) -> String {
+        let title = shippingTitle(option)
+        guard !keepsManualShipping(for: option), let label = presetLabel(for: option) else { return title }
+        let suffix = label == "目安" ? "（目安）" : ""
+        return "\(title)・\(yenText(presetCost(for: option)))\(suffix)"
     }
 
     private func feeDescription(_ sale: Sale) -> String {
@@ -538,11 +616,9 @@ struct SaleEditor: View {
         if original != nil, let enteredName { target.name = enteredName }
         target.purchaseCost = sale.cost
         target.marketplaceKey = marketplaceKey
-        let recordedMethod = Item.shippingMethod(method, for: sale.shipping)
+        let recordedMethod = displayedShippingMethod
         target.record(sale, method: recordedMethod)
-        if original == nil || sale.shipping != original?.shipping {
-            target.shippingWasEntered = shippingOverride.map { !$0.isEmpty } ?? false
-        }
+        target.shippingWasEntered = shippingWasEntered
         if target.modelContext == nil { context.insert(target) }
         guard saveLedger(context) else {
             notice = saveError

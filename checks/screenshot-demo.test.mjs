@@ -66,22 +66,23 @@ test('sale and settings use the same label for an unset shipping estimate', () =
 });
 
 test('free shipping and other shipping do not insert zero or show it as an estimate', () => {
-  assert.match(saleEditor, /shippingOverride \?\? \(presetCost == 0 \? "" : String\(presetCost\)\)/u);
-  assert.match(saleEditor, /if \(option == \.none \|\| option == \.other\) && cost == 0 \{\s*Text\(option\.title\)\.tag\(option\)/u);
-  assert.match(saleEditor, /if shippingOverride == nil \|\| shipping\.isEmpty \{\s*if method == \.other && presetCost == 0 \{\s*Text\("送料が空欄の場合は0円で計算します。"\)\s*\} else if let label = presetLabel\(for: method\)/u);
+  assert.match(saleEditor, /presetCost == 0 \? "" : String\(presetCost\)/u);
+  assert.match(saleEditor, /shippingOverride \?\? presetShippingText/u);
+  assert.match(saleEditor, /if \(option == \.none \|\| option == \.other\) && presetCost\(for: option\) == 0 \{ return nil \}/u);
+  assert.match(saleEditor, /if usesPresetShipping \{\s*if method == \.other && presetCost == 0 \{\s*Text\("送料が空欄の場合は0円で計算します。"\)\s*\} else if let label = presetLabel\(for: method\)/u);
 });
 
 test('automatic shipping follows marketplace settings without marking estimates as entered', () => {
   assert.match(saleEditor, /private var customMarketplace: CustomMarketplace\? \{ defaults\.customMarketplace\(for: marketplaceKey\) \}/u);
-  assert.match(saleEditor, /Picker\("配送方法"[\s\S]+?method = option\s*shippingOverride = nil/u);
-  assert.match(saleEditor, /manualCost: shippingOverride\.flatMap \{ Ledger\.yen\(\$0\) \}/u);
-  assert.match(saleEditor, /target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
+  assert.match(saleEditor, /method = option\s*shippingOverride = nil\s*shippingWasEntered = false/u);
+  assert.match(saleEditor, /usesPresetShipping \? presetCost : Ledger\.yen\(shipping\)/u);
+  assert.match(saleEditor, /let shippingCost,[\s\S]+?method: displayedShippingMethod,\s*manualCost: shippingCost,/u);
 });
 
 test('legacy positive shipping is classified consistently when editing and exporting', () => {
   assert.match(app, /var shippingMethod: ShippingMethod\? \{\s*shippingKey\.flatMap\(ShippingMethod\.init\(rawValue:\)\)\.map \{\s*Self\.shippingMethod\(\$0, for: shippingCost \?\? 0\)/u);
   assert.match(app, /method == \.none && amount > 0 \? \.other : method/u);
-  assert.match(saleEditor, /Item\.shippingMethod\(method, for: sale\.shipping\)/u);
+  assert.match(saleEditor, /shippingCost\.map \{ Item\.shippingMethod\(method, for: \$0\) \} \?\? method/u);
   assert.match(swift['FurimaLedger/YearView.swift'], /item\.shippingMethod\?\.title/u);
 });
 
@@ -98,11 +99,10 @@ test('quick and inventory sale entry keep core inputs in the primary section', (
   assert.match(saleEditor, /_purchase = State\(initialValue: item\.map \{ String\(\$0\.purchaseCost\) \}/u);
   assert.match(saleEditor, /let cost = purchase\.isEmpty && item == nil \? 0 : Ledger\.yen\(purchase\)[\s\S]+?cost: cost,/u);
   assert.match(saleEditor, /target\.purchaseCost = sale\.cost\s*target\.marketplaceKey = marketplaceKey\s*let recordedMethod/u);
-  assert.match(primary, /Picker\("配送方法"[\s\S]+?method = option\s*shippingOverride = nil/u);
-  assert.match(saleEditor, /YenField\(title: "送料（円）", value: Binding\(get: \{ shipping \}, set: \{ shippingOverride = \$0 \}\)\)/u);
-  assert.match(primary, /shippingField\s*if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"/u);
+  assert.match(primary, /\.accessibilityLabel\("配送方法"\)[\s\S]+?shippingField/u);
+  assert.match(saleEditor, /Binding\(get: \{ shipping \}, set: \{ value in\s*shippingOverride = value\s*shippingWasEntered = !value\.isEmpty/u);
+  assert.match(primary, /shippingField[\s\S]+?if requiresActualFee \{\s*YenField\(title: "実際の手数料（円）"/u);
   assert.match(saleEditor, /if original != nil, let enteredName \{ target\.name = enteredName \}/u);
-  assert.match(saleEditor, /presetCost: presetCost, manualCost: shippingOverride\.flatMap \{ Ledger\.yen\(\$0\) \}/u);
 });
 
 test('Swift delivery presets match the checked domestic prices', () => {
@@ -114,7 +114,7 @@ test('Swift delivery presets match the checked domestic prices', () => {
     'nekopos', 'yuPacketPost', 'yuPacketPostMini', 'compactParcel', 'parcel60',
     'none', 'other', 'small', 'parcel',
   ]);
-  assert.match(saleEditor, /Picker\("配送方法"[\s\S]+?ForEach\(ShippingMethod\.allCases\)/u);
+  assert.match(saleEditor, /Menu \{\s*ForEach\(ShippingMethod\.allCases\)/u);
   for (const [method, cost] of Object.entries(sampleShipping)) {
     if (method === 'none' || method === 'other') continue;
     assert.match(methods, new RegExp(`case \\.${method}: ${cost}\\b`, 'u'));
@@ -452,8 +452,9 @@ test('recent shipping is an explicit choice sourced from one confirmed, same-mar
   assert.match(saleEditor, /let sortBy = \[\s*SortDescriptor\(\\Item\.soldAt, order: \.reverse\),\s*SortDescriptor\(\\Item\.createdAt, order: \.reverse\),\s*\]/u);
   assert.match(saleEditor, /var request = FetchDescriptor<Item>\(predicate: predicate, sortBy: sortBy\)\s*request\.fetchLimit = 1[\s\S]+?let matches: \[Item\] = try context\.fetch\(request\)\s*if let previous = matches\.first/u);
   assert.match(saleEditor, /if original == nil, shipping\.isEmpty, let recentShipping \{\s*Button\("前回の送料[\s\S]+?method = recentShipping\.method\s*shippingOverride = String\(recentShipping\.amount\)/u);
-  assert.match(saleEditor, /if original == nil \|\| sale\.shipping != original\?\.shipping \{\s*target\.shippingWasEntered = shippingOverride\.map \{ !\$0\.isEmpty \} \?\? false/u);
-  assert.match(saleEditor, /let recordedMethod = Item\.shippingMethod\(method, for: sale\.shipping\)\s*target\.record\(sale, method: recordedMethod\)/u);
+  assert.match(saleEditor, /_shippingWasEntered = State\(initialValue: sale == nil \? false : item\?\.shippingWasEntered\)/u);
+  assert.match(saleEditor, /shippingOverride = String\(recentShipping\.amount\)\s*shippingWasEntered = true/u);
+  assert.match(saleEditor, /let recordedMethod = displayedShippingMethod\s*target\.record\(sale, method: recordedMethod\)\s*target\.shippingWasEntered = shippingWasEntered/u);
   assert.match(saleEditor, /\.task\(id: marketplaceKey\) \{ loadRecentShipping\(\) \}/u);
 });
 

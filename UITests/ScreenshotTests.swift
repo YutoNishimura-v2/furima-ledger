@@ -92,7 +92,6 @@ final class ScreenshotTests: XCTestCase {
             tap(fee)
             fee.typeText("1280")
         }
-        capture("mark-as-sold", theme: "a11y", when: preview)
         XCTAssertTrue(preview.label.contains("プラス11,520円"))
         tap(app.navigationBars["売却を記録"].buttons["完了"])
 
@@ -109,6 +108,28 @@ final class ScreenshotTests: XCTestCase {
         let screenshot = XCUIScreen.main.screenshot()
         try assertRenderedProfit(in: screenshot, profitFrame: frame, screenFrame: screen)
         attach(screenshot, named: "a11y-home")
+    }
+
+    @MainActor
+    func testAccessibilityLightShipping() {
+        captureAccessibleShipping(theme: "a11y", dark: false)
+    }
+
+    @MainActor
+    func testAccessibilityDarkShipping() {
+        captureAccessibleShipping(theme: "a11y-dark", dark: true)
+    }
+
+    @MainActor
+    private func captureAccessibleShipping(theme: String, dark: Bool) {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--screenshot-demo", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
+        ]
+        if dark { app.launchArguments.append("--screenshot-dark") }
+        app.launch()
+        verifyShipping(in: app, theme: theme)
     }
 
     @MainActor
@@ -152,20 +173,7 @@ final class ScreenshotTests: XCTestCase {
         tap(entry.buttons["閉じる"])
         capture("home", theme: theme, when: add)
 
-        tap(app.buttons["帆布トートの売却を記録"])
-        let actualFee = app.textFields["実際の手数料（円）"]
-        if actualFee.exists {
-            tap(actualFee)
-            actualFee.typeText("240")
-        }
-        let shipping = app.textFields["sale-shipping"]
-        tap(shipping)
-        shipping.typeText("200")
-        let preview = app.descendants(matching: .any)["sale-profit-preview"].firstMatch
-        XCTAssertTrue(preview.waitForExistence(timeout: 8))
-        XCTAssertTrue(preview.label.contains("1,460"))
-        capture("mark-as-sold", theme: theme, when: preview)
-        tap(app.navigationBars["売却を記録"].buttons["完了"])
+        verifyShipping(in: app, theme: theme)
 
         tap(app.descendants(matching: .any)["inventory-link"].firstMatch)
         let aging = app.switches["inventory-aging-filter"]
@@ -207,6 +215,88 @@ final class ScreenshotTests: XCTestCase {
         let renewalFrame = renewal.frame
         XCTAssertTrue(!renewalFrame.isEmpty && viewport.contains(renewalFrame), "Renewal terms must be fully visible")
         capture("paywall", theme: theme, when: renewal)
+    }
+
+    @MainActor
+    private func verifyShipping(in app: XCUIApplication, theme: String) {
+        let record = app.buttons["帆布トートの売却を記録"]
+        reveal(record, in: app)
+        tap(record)
+
+        let preview = app.descendants(matching: .any)["sale-profit-preview"].firstMatch
+        let method = app.descendants(matching: .any)["sale-shipping-method"].firstMatch
+        let shipping = app.textFields["sale-shipping"]
+        let keyboard = app.keyboards.firstMatch
+        let dismissKeyboard = app.buttons["キーボードを閉じる"]
+        if !preview.exists {
+            let actualFee = app.textFields["実際の手数料（円）"]
+            reveal(actualFee, in: app)
+            tap(actualFee)
+            actualFee.typeText("240")
+            reveal(shipping, in: app, towardBottom: false)
+        }
+
+        reveal(method, in: app)
+        XCTAssertEqual(method.value as? String, "送料なし")
+        reveal(shipping, in: app)
+        tap(shipping)
+        shipping.typeText("200")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        XCTAssertEqual(method.value as? String, "手入力")
+        XCTAssertEqual(shipping.value as? String, "200")
+        XCTAssertTrue(preview.label.contains("プラス1,460円"))
+        let visible = CGRect(x: app.frame.minX, y: preview.frame.maxY,
+                             width: app.frame.width, height: keyboard.frame.minY - preview.frame.maxY)
+        for control in [method, shipping, dismissKeyboard] {
+            XCTAssertTrue(control.isHittable && visible.contains(control.frame), control.debugDescription)
+        }
+        capture("mark-as-sold", theme: theme, when: preview)
+        tap(dismissKeyboard)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        tap(app.navigationBars["売却を記録"].buttons["完了"])
+
+        let sold = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "帆布トート、売却済み")).firstMatch
+        reveal(sold, in: app, attempts: 36)
+        tap(sold)
+        reveal(shipping, in: app)
+        XCTAssertEqual(method.value as? String, "手入力")
+        XCTAssertEqual(shipping.value as? String, "200")
+        XCTAssertTrue(preview.label.contains("プラス1,460円"))
+        tap(method)
+        let current = app.buttons["手入力"]
+        tap(current)
+        XCTAssertEqual(shipping.value as? String, "200")
+
+        tap(method)
+        let preset = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "ネコポス・")).firstMatch
+        tap(preset)
+        XCTAssertEqual(method.value as? String, "ネコポス")
+        XCTAssertEqual(shipping.value as? String, "210")
+        XCTAssertTrue(preview.label.contains("プラス1,450円"))
+        tap(app.navigationBars["売却内容を修正"].buttons["保存"])
+
+        reveal(sold, in: app, attempts: 36)
+        tap(sold)
+        reveal(shipping, in: app)
+        XCTAssertEqual(method.value as? String, "ネコポス")
+        XCTAssertEqual(shipping.value as? String, "210")
+        XCTAssertTrue(preview.label.contains("プラス1,450円"))
+        tap(app.navigationBars["売却内容を修正"].buttons["閉じる"])
+    }
+
+    @MainActor
+    private func reveal(
+        _ element: XCUIElement, in app: XCUIApplication, towardBottom: Bool = true, attempts: Int = 12
+    ) {
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.56))
+        let start = towardBottom ? lower : upper
+        let end = towardBottom ? upper : lower
+        for _ in 0..<attempts {
+            if element.exists && element.isHittable { return }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(element.isHittable, "Control is outside the viewport: \(element)")
     }
 
     @MainActor
