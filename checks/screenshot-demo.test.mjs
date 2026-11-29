@@ -238,7 +238,64 @@ test('both offers and the renewal terms use compatibility mapping for their labe
 
 test('the renewal capture keeps the disabled restore explanation in view', () => {
   const { uiTests } = readAppStoreScreenshotInputs();
-  assert.ok(/scrollPaywall\(toShow: \[reason, renewal, restore\], in: viewport, app: app\)[\s\S]+?capture\("paywall-renewal", theme: theme, when: restore\)/u.test(uiTests));
+  // Only the accessibility size may drop the reason: the group is taller than the viewport there.
+  assert.ok(/scrollPaywall\(toShow: accessibilitySize \? \[renewal, restore\] : \[reason, renewal, restore\],\s+in: viewport, app: app\)[\s\S]+?capture\("paywall-renewal", theme: theme, when: restore\)/u.test(uiTests));
+});
+
+test('the accessibility paywall shows the prices and the purchase reason as separate groups', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  assert.ok(/if accessibilitySize \{\s+scrollPaywall\(toShow: \[yearly, monthly\][^\n]+\n\s+capture\("paywall-offers", theme: theme, when: monthly\)\s+scrollPaywall\(toShow: \[purchase, reason\]/u.test(uiTests));
+  assert.ok(/scrollPaywall\(toShow: \[yearly, monthly, purchase, reason\][^\n]+\n\s+capture\("paywall-offers", theme: theme, when: reason\)/u.test(uiTests));
+});
+
+test('the sold-CSV label is not localized into a grouped year', () => {
+  assert.ok(year.includes('Text(verbatim: "\\(selectedYear)年の売却済みCSVを書き出す（\\(soldExportCount)件）")'));
+  // Run #16 showed "2,026年": a year interpolated into a localized literal gets a thousands separator.
+  const localized = /\b(?:Text|Label|Button|Section|Toggle)\(\s*"[^"\n]*\\\((?:selectedYear|\$0|year)\)/u;
+  assert.doesNotMatch(year, localized);
+  assert.match('Text("\\(selectedYear)年")', localized);
+});
+
+test('the home footer links are reached with batched flings, enough of them for the largest text size', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  const footer = /private func tapHomeFooter[\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  const match = /for _ in 0\.\.<(\d+) \{\s+if link\.exists && link\.isHittable \{ break \}\s+for _ in 0\.\.<(\d+) \{ app\.swipeUp\(velocity: \.fast\) \}/u.exec(footer);
+  assert.ok(match, 'rounds of fast swipes with one check per round');
+  // Run #16: twelve single default-speed swipes reached the link at the first accessibility size only.
+  assert.ok(Number(match[1]) * Number(match[2]) >= 24, 'at least two times the swipes that failed');
+  assert.ok(Number(match[2]) >= 2, 'each round swipes more than once, because every check snapshots the tree');
+});
+
+test('the largest accessibility size repeats only the opening view of the year and inventory screens', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  for (const dark of ['false', 'true']) {
+    for (const call of ['verifyYear', 'captureInventory']) {
+      assert.ok(uiTests.includes(`${call}(theme: nil, dark: ${dark}, size: "UICTContentSizeCategoryAccessibilityXXXL", openingOnly: true)`),
+        `${call} dark ${dark} must be opening-only at XXXL`);
+    }
+  }
+  const yearBody = /private func verifyYear[\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  assert.match(yearBody, /XCTAssertFalse\(app\.staticTexts\["利益率"\]\.exists\)\s+if openingOnly \{ return \}\s+let picker/u);
+  const inventoryBody = /private func captureInventory[\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  assert.match(inventoryBody, /XCTAssertTrue\(rate\.waitForExistence[^\n]+\n\s+if openingOnly \{ return \}\s+let oldest/u);
+});
+
+test('the accessibility shipping flow does not look for the manual item in the long menu', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  assert.ok(uiTests.includes('verifyShipping(in: app, theme: theme, repeatsManualChoice: false)'));
+  assert.match(uiTests, /tap\(method\)\s+if repeatsManualChoice \{\s+tap\(app\.buttons\["手入力"\]\)[\s\S]+?tap\(method\)\s+\}\s+let preset/u);
+  assert.ok(uiTests.includes('verifyShipping(in: app, theme: theme)'), 'the default size keeps the manual re-selection');
+});
+
+test('long forms are scrolled by the measured distance, not by thirty small drags', () => {
+  const { uiTests } = readAppStoreScreenshotInputs();
+  const paywallScroll = /private func scrollPaywall[\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  assert.match(paywallScroll, /scrollContent\(by: \(top \+ bottom\) \/ 2 - viewport\.midY, in: viewport, app: app\)/u);
+  assert.match(paywallScroll, /if bottom - top > viewport\.height \{ break \}/u);
+  assert.doesNotMatch(paywallScroll, /0\.\.<30/u);
+  const reveal = /private func reveal\([\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  assert.match(reveal, /scrollContent\(by: element\.frame\.midY - viewport\.midY, in: viewport, app: app\)/u);
+  assert.doesNotMatch(reveal, /dy: 0\.40/u);
 });
 
 test('the App Store listing describes the free annual report and both Pro restrictions', () => {

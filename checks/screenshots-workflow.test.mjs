@@ -300,11 +300,21 @@ function minutes(text, indent) {
   return match ? Number(match[1]) : null;
 }
 
-test('job limit is 30 minutes and the build step times out first so its log is published', () => {
-  assert.equal(minutes(workflow, 4), 30, 'job timeout-minutes');
+test('job limit is 45 minutes and the build step times out first so its log is published', () => {
+  assert.equal(minutes(workflow, 4), 45, 'job timeout-minutes');
   const build = Number(steps.find((step) => step.id === 'build')['timeout-minutes']);
-  assert.ok(build >= 20 && build <= 26, `build step timeout ${build} must leave room for prepare, publish and failure log`);
-  assert.equal(minutes(workflow.replace('timeout-minutes: 30', 'timeout-minutes: 15'), 4), 15);
+  assert.ok(build >= 30 && build <= 37, `build step timeout ${build} must leave room for prepare, publish and failure log`);
+  assert.ok(45 - build >= 8, 'the job must outlive the build step by the prepare, publish and failure-log time');
+  assert.equal(minutes(workflow.replace('timeout-minutes: 45', 'timeout-minutes: 15'), 4), 15);
+});
+
+test('the build step limit keeps 40% margin over the estimated passing run', () => {
+  // Run #16 (10 of 18 tests failed early) took ui_tests=1323 s and build_for_testing=82 s. A passing run
+  // is estimated at 1430 s of UI tests (per-test times of run #16 plus the skipped remainder, with no credit
+  // for the faster scrolling and the opening-only second accessibility pass already counted at 55 s).
+  const estimatedSeconds = 82 + 1430;
+  const build = Number(steps.find((step) => step.id === 'build')['timeout-minutes']);
+  assert.ok(build * 60 >= estimatedSeconds * 1.4, `${build} min leaves less than 40% margin over ${estimatedSeconds} s`);
 });
 
 test('build and test are timed as separate phases and the durations reach the index', () => {

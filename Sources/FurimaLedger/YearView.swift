@@ -114,9 +114,13 @@ struct YearView: View {
                     Button {
                         exportCSV(.sold(year: selectedYear))
                     } label: {
-                        Label("\(selectedYear)年の売却済みCSVを書き出す（\(soldExportCount)件）",
-                              systemImage: "square.and.arrow.up")
-                            .frame(minHeight: 44)
+                        // verbatim: a localized Int interpolation groups digits ("2,026年").
+                        Label {
+                            Text(verbatim: "\(selectedYear)年の売却済みCSVを書き出す（\(soldExportCount)件）")
+                        } icon: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .frame(minHeight: 44)
                     }
                     .disabled(soldExportCount == 0)
                     .id(exportDestination)

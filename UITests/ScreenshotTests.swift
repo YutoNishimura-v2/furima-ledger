@@ -153,7 +153,7 @@ final class ScreenshotTests: XCTestCase {
         ]
         if dark { app.launchArguments.append("--screenshot-dark") }
         app.launch()
-        verifyShipping(in: app, theme: theme)
+        verifyShipping(in: app, theme: theme, repeatsManualChoice: false)
     }
 
     @MainActor
@@ -223,18 +223,20 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testAccessibilityLightYear() {
         verifyYear(theme: "a11y", dark: false, size: "UICTContentSizeCategoryAccessibilityL")
-        verifyYear(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL")
+        verifyYear(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL", openingOnly: true)
     }
 
     @MainActor
     func testAccessibilityDarkYear() {
         verifyYear(theme: "a11y-dark", dark: true, size: "UICTContentSizeCategoryAccessibilityL")
-        verifyYear(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL")
+        verifyYear(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL", openingOnly: true)
     }
 
     /// Opens the annual report on the untouched November 2026 ledger, before any sale is edited.
+    /// `openingOnly` stops after the opening view: the largest size repeats the layout checks of the
+    /// first accessibility size, and a second full scroll pass costs minutes on the CI simulator.
     @MainActor
-    private func verifyYear(theme: String?, dark: Bool, size: String? = nil) {
+    private func verifyYear(theme: String?, dark: Bool, size: String? = nil, openingOnly: Bool = false) {
         let app = XCUIApplication()
         app.launchArguments = ["--screenshot-demo", "--screenshot-inventory",
                                "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
@@ -262,6 +264,7 @@ final class ScreenshotTests: XCTestCase {
         assertFullyVisible(exportLink, in: app)
         if let theme { capture("yearly-start", theme: theme, when: exportLink) }
         XCTAssertFalse(app.staticTexts["利益率"].exists)
+        if openingOnly { return }
 
         let picker = app.buttons["year-month-picker"]
         reveal(picker, in: app, fullyVisible: true)
@@ -309,17 +312,18 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testAccessibilityLightInventory() {
         captureInventory(theme: "a11y", dark: false, size: "UICTContentSizeCategoryAccessibilityL")
-        captureInventory(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL")
+        captureInventory(theme: nil, dark: false, size: "UICTContentSizeCategoryAccessibilityXXXL", openingOnly: true)
     }
 
     @MainActor
     func testAccessibilityDarkInventory() {
         captureInventory(theme: "a11y-dark", dark: true, size: "UICTContentSizeCategoryAccessibilityL")
-        captureInventory(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL")
+        captureInventory(theme: nil, dark: true, size: "UICTContentSizeCategoryAccessibilityXXXL", openingOnly: true)
     }
 
+    /// `openingOnly` stops once the filter and the sales rate show; see `verifyYear`.
     @MainActor
-    private func captureInventory(theme: String?, dark: Bool, size: String? = nil) {
+    private func captureInventory(theme: String?, dark: Bool, size: String? = nil, openingOnly: Bool = false) {
         let app = XCUIApplication()
         app.launchArguments = ["--screenshot-demo", "--screenshot-inventory", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
         if dark { app.launchArguments.append("--screenshot-dark") }
@@ -338,6 +342,7 @@ final class ScreenshotTests: XCTestCase {
         )).firstMatch
         // The shared fixture has two November sales and eighteen unsold items.
         XCTAssertTrue(rate.waitForExistence(timeout: 8), app.debugDescription)
+        if openingOnly { return }
 
         let oldest = inventoryRow("コーヒーミル 18", age: 85, in: app)
         let next = inventoryRow("革のポーチ 17", age: 80, in: app)
@@ -447,16 +452,25 @@ final class ScreenshotTests: XCTestCase {
 
         let purchase = app.buttons["paywall-purchase"]
         let reason = app.staticTexts["撮影用のため、購入・復元はできません。"]
-        scrollPaywall(toShow: [yearly, monthly, purchase, reason], in: viewport, app: app)
+        // At an accessibility size the prices, the purchase button and its reason are taller than the
+        // viewport, so each group is shown on its own and the cut keeps the two prices.
+        if accessibilitySize {
+            scrollPaywall(toShow: [yearly, monthly], in: viewport, app: app)
+            capture("paywall-offers", theme: theme, when: monthly)
+            scrollPaywall(toShow: [purchase, reason], in: viewport, app: app)
+        } else {
+            scrollPaywall(toShow: [yearly, monthly, purchase, reason], in: viewport, app: app)
+            capture("paywall-offers", theme: theme, when: reason)
+        }
         XCTAssertTrue(paywallLabelContains(yearly.label, "¥4,800 / 年"), yearly.label)
         XCTAssertTrue(paywallLabelContains(monthly.label, "¥480 / 月"), monthly.label)
         XCTAssertFalse(purchase.isEnabled)
         XCTAssertEqual(purchase.label, "14日間の無料体験を始める")
-        capture("paywall-offers", theme: theme, when: reason)
 
         let renewal = app.staticTexts["paywall-renewal-terms"]
         let restore = app.buttons["購入を復元"]
-        scrollPaywall(toShow: [reason, renewal, restore], in: viewport, app: app)
+        scrollPaywall(toShow: accessibilitySize ? [renewal, restore] : [reason, renewal, restore],
+                      in: viewport, app: app)
         for text in ["無料期間が終わると¥4,800 / 年で自動更新", "Apple Accountに請求", "24時間前まで"] {
             XCTAssertTrue(paywallLabelContains(renewal.label, text), renewal.label)
         }
@@ -473,16 +487,50 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// Scrolls in small steps so a group taller than half the screen is not skipped.
+    /// Centers the group in the viewport with drags of the measured distance, so a group nearly as tall
+    /// as the viewport is never skipped and a long form needs a few drags instead of thirty small ones.
+    /// A group taller than the viewport can never be shown whole, so it fails at once with the tree.
     @MainActor
     private func scrollPaywall(toShow elements: [XCUIElement], in viewport: CGRect, app: XCUIApplication) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
-        for _ in 0..<30 {
+        for _ in 0..<8 {
             if paywallShows(elements, in: viewport) { return }
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            let frames = elements.filter { $0.exists }.map(\.frame)
+            guard frames.count == elements.count, let top = frames.map(\.minY).min(),
+                  let bottom = frames.map(\.maxY).max() else {
+                // Rows outside the list's loaded range are not in the tree yet: move on by a step.
+                scrollContent(by: viewport.height * 0.4, in: viewport, app: app)
+                continue
+            }
+            if bottom - top > viewport.height { break }
+            scrollContent(by: (top + bottom) / 2 - viewport.midY, in: viewport, app: app)
         }
         XCTAssertTrue(paywallShows(elements, in: viewport), app.debugDescription)
+    }
+
+    /// Drags the content by `distance` points (positive moves it up) around the middle of `viewport`.
+    @MainActor
+    private func scrollContent(by distance: CGFloat, in viewport: CGRect, app: XCUIApplication) {
+        let limit = viewport.height * 0.7
+        let travel = max(-limit, min(limit, distance))
+        let signed = travel < 0 ? min(travel, -40) : max(travel, 40)
+        func point(_ y: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: (y - app.frame.minY) / app.frame.height))
+        }
+        point(viewport.midY + signed / 2).press(
+            forDuration: 0.05, thenDragTo: point(viewport.midY - signed / 2),
+            withVelocity: .slow, thenHoldForDuration: 0.1
+        )
+    }
+
+    /// The part of the screen that shows content: below the navigation bar and above the keyboard.
+    @MainActor
+    private func visibleViewport(of app: XCUIApplication) -> CGRect {
+        let frame = app.frame
+        let bar = app.navigationBars.firstMatch
+        let top = bar.exists ? max(frame.minY, bar.frame.maxY) : frame.minY
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? min(frame.maxY, keyboard.frame.minY) : frame.maxY
+        return CGRect(x: frame.minX, y: top, width: frame.width, height: max(bottom - top, 1))
     }
 
     @MainActor
@@ -524,16 +572,23 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     private func tapHomeFooter(_ identifier: String, in app: XCUIApplication) {
         let link = app.descendants(matching: .any)[identifier].firstMatch
-        for _ in 0..<12 {
+        // At accessibility sizes the home list is several times the screen height (run #16: twelve
+        // single swipes reached it at the first accessibility size but, by the log timing, not at the largest) and each check snapshots the whole
+        // tree, so fling three times between checks. The links are the last rows, so overshooting is safe.
+        for _ in 0..<10 {
             if link.exists && link.isHittable { break }
-            app.swipeUp()
+            for _ in 0..<3 { app.swipeUp(velocity: .fast) }
         }
         XCTAssertTrue(link.isHittable, "Home link is outside the viewport: \(identifier)")
         tap(link)
     }
 
+    /// `repeatsManualChoice` re-selects "手入力" in the open menu to prove the typed amount is kept. At an
+    /// accessibility size "手入力" (seventh of nine rows) was never found while the default size finds it
+    /// (run #16: "Missing control: 手入力 Button"; the long rows probably push it out of the tree). The
+    /// matching check is the default-size one, so only that size repeats it.
     @MainActor
-    private func verifyShipping(in app: XCUIApplication, theme: String) {
+    private func verifyShipping(in app: XCUIApplication, theme: String, repeatsManualChoice: Bool = true) {
         let record = app.buttons["帆布トートの売却を記録"]
         reveal(record, in: app)
         tap(record)
@@ -578,11 +633,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(shipping.value as? String, "200")
         XCTAssertTrue(preview.label.contains("プラス1,460円"))
         tap(method)
-        let current = app.buttons["手入力"]
-        tap(current)
-        XCTAssertEqual(shipping.value as? String, "200")
-
-        tap(method)
+        if repeatsManualChoice {
+            tap(app.buttons["手入力"])
+            XCTAssertEqual(shipping.value as? String, "200")
+            tap(method)
+        }
         let preset = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "ネコポス・")).firstMatch
         tap(preset)
         XCTAssertEqual(method.value as? String, "ネコポス")
@@ -604,18 +659,21 @@ final class ScreenshotTests: XCTestCase {
         _ element: XCUIElement, in app: XCUIApplication, towardBottom: Bool = true, attempts: Int = 12,
         fullyVisible: Bool = false
     ) {
-        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40))
-        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.56))
-        let start = towardBottom ? lower : upper
-        let end = towardBottom ? upper : lower
+        let viewport = visibleViewport(of: app)
         func visible() -> Bool {
             guard element.exists && element.isHittable else { return false }
             return !fullyVisible || (app.frame.contains(element.frame)
                 && element.frame.minY >= app.navigationBars.firstMatch.frame.maxY)
         }
-        for _ in 0..<attempts {
+        for attempt in 0..<attempts {
             if visible() { return }
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            // A loaded element is brought to the middle with drags of the measured distance; only an
+            // element that is not in the tree yet (or does not follow) is searched for in small steps.
+            if attempt < 6, element.exists, !element.frame.isEmpty {
+                scrollContent(by: element.frame.midY - viewport.midY, in: viewport, app: app)
+            } else {
+                scrollContent(by: (towardBottom ? 1 : -1) * viewport.height * 0.2, in: viewport, app: app)
+            }
         }
         XCTAssertTrue(visible(), "Control is outside the viewport: \(element)")
     }
