@@ -263,3 +263,29 @@ test('workflow parser rejects a fixture missing if: failure() or index.md', () =
   const brokenWriteSteps = parseWorkflowSteps(withoutIndexWrite);
   assert.doesNotMatch(brokenWriteSteps[brokenWriteSteps.length - 1].run, /index\.md/u);
 });
+
+function minutes(text, indent) {
+  const match = new RegExp(`^${' '.repeat(indent)}timeout-minutes:\\s*(\\d+)\\s*$`, 'mu').exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+test('job limit is 30 minutes and the build step times out first so its log is published', () => {
+  assert.equal(minutes(workflow, 4), 30, 'job timeout-minutes');
+  const build = Number(steps.find((step) => step.id === 'build')['timeout-minutes']);
+  assert.ok(build >= 20 && build <= 26, `build step timeout ${build} must leave room for prepare, publish and failure log`);
+  assert.equal(minutes(workflow.replace('timeout-minutes: 30', 'timeout-minutes: 15'), 4), 15);
+});
+
+test('build and test are timed as separate phases and the durations reach the index', () => {
+  const build = steps.find((step) => step.id === 'build').run;
+  const sim = steps.find((step) => step.id === 'simulator').run;
+  assert.match(build, /xcodebuild build-for-testing[\s\S]*xcodebuild test-without-building/u);
+  assert.match(build, /-derivedDataPath tmp\/DerivedData[\s\S]*-derivedDataPath tmp\/DerivedData/u);
+  assert.match(build, /-resultBundlePath tmp\/Screenshots\.xcresult/u);
+  assert.match(build, /phase=build_for_testing[\s\S]*phase=ui_tests/u);
+  assert.match(build, /trap 'echo "\$phase=\$\(\(SECONDS - start\)\)" >> tmp\/step-seconds\.txt' EXIT/u);
+  assert.match(sim, /simulator_setup=\$SECONDS/u);
+  const prepare = steps.find((step) => step.id === 'prepare').run;
+  assert.match(prepare, /tmp\/step-seconds\.txt[\s\S]*所要時間（秒）/u);
+  assert.match(steps[steps.length - 1].run, /tmp\/step-seconds\.txt[\s\S]*所要時間（秒）/u);
+});

@@ -241,3 +241,13 @@ test('the annual preview export link reaches its section and labels share bar ce
     assert.equal(Number(x) + Number(width) / 2, (index + 0.5) * plotWidth / bars.length);
   });
 });
+
+test('home status filter is one menu row, never a clipped chip row at 390px', () => {
+  const home = readPreviewHtmlPages()['home.html'];
+  assert.doesNotMatch(home, /overflow-x\s*:\s*(?:auto|scroll)/u, 'chips must not scroll off the right edge');
+  assert.doesNotMatch(home, /<button\b[^>]*>[^<]*件<\/button>/u, 'no per-status chip buttons');
+  assert.match(home, /class="row status-filter"[\s\S]*?<span class="status-filter-label">すべて 18件<\/span>/u);
+  const swift = readLedgerSwiftSources()['FurimaLedger/HomeView.swift'];
+  assert.match(swift, /private func statusFilters[\s\S]*?Menu \{\s*Picker\("商品の状態"/u);
+  assert.doesNotMatch(swift, /ScrollView\(\.horizontal/u);
+});

@@ -10,13 +10,14 @@
     .home-list .section-header { margin-top: 14px; color: #48484a; }
     .home-list .metrics-grid { grid-template-columns: repeat(3, 1fr); }
     .home-list .item-row { min-height: 58px; padding-block: 6px; }
-    .status-filters { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-    .status-filters button, .home-links a {
+    /* The app shows one filter menu (HomeView.statusFilters), not a row of chips, so no label can be cut at the edge. */
+    .status-filter { justify-content: flex-start; gap: 8px; color: #163e70; }
+    .status-filter-label { font-size: 17px; overflow-wrap: anywhere; }
+    .home-links a {
       font: inherit; font-size: 14px; white-space: nowrap; color: #163e70;
       background: #e9eff8; border: 0; border-radius: 999px; padding: 0 12px;
       min-height: 44px; display: inline-flex; align-items: center; text-decoration: none;
     }
-    .status-filters button[aria-pressed="true"] { background: #cfe0fb; }
     .home-links {
       position: fixed; bottom: 0; width: 390px; display: flex; gap: 8px;
       justify-content: center; padding: 8px 16px 12px; background: var(--bg-nav);
@@ -129,12 +130,12 @@
 
     <h2 class="section-header">商品</h2>
     <section class="card">
-      <div class="row status-filters">
-        <button type="button" aria-pressed="true">すべて 18件</button>
-        <button type="button">在庫 6件</button>
-        <button type="button">出品中 12件</button>
-        <button type="button">発送待ち 0件</button>
-        <button type="button">評価待ち 0件</button>
+      <div class="row status-filter">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5"></circle>
+          <path d="M7 9h10M9 12h6M11 15h2"></path>
+        </svg>
+        <span class="status-filter-label">すべて 18件</span>
       </div>
       <div class="row item-row">
         <div class="item-stack">

@@ -24,7 +24,7 @@ jobs:
   screenshots:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         id: checkout
@@ -38,6 +38,7 @@ jobs:
         run: |
           mkdir -p tmp/ci-logs
           set -eo pipefail
+          trap 'echo "simulator_setup=$SECONDS" >> tmp/step-seconds.txt' EXIT
           bash -eo pipefail <<'STEP' 2>&1 | tee tmp/ci-logs/01-simulator.log
           git check-ignore --quiet --no-index -- tmp/refs/example.png
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -74,16 +75,27 @@ jobs:
       - name: Build and capture screenshots
         id: build
         shell: bash
+        timeout-minutes: 24
         env:
           SIMULATOR: ${{ steps.simulator.outputs.udid }}
         run: |
           mkdir -p tmp/ci-logs
           set -eo pipefail
-          xcodebuild test -project FurimaLedger.xcodeproj -scheme FurimaLedger \
+          phase=build_for_testing
+          start=$SECONDS
+          trap 'echo "$phase=$((SECONDS - start))" >> tmp/step-seconds.txt' EXIT
+          xcodebuild build-for-testing -project FurimaLedger.xcodeproj -scheme FurimaLedger \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath tmp/DerivedData \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | tee tmp/ci-logs/02-build.log tmp/xcodebuild-screenshots.log
+          echo "$phase=$((SECONDS - start))" >> tmp/step-seconds.txt
+          phase=ui_tests
+          start=$SECONDS
+          xcodebuild test-without-building -project FurimaLedger.xcodeproj -scheme FurimaLedger \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath tmp/DerivedData \
             -resultBundlePath tmp/Screenshots.xcresult -parallel-testing-enabled NO \
             -only-testing:FurimaLedgerScreenshots CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee tmp/ci-logs/02-build.log tmp/xcodebuild-screenshots.log
+            2>&1 | tee -a tmp/ci-logs/02-build.log tmp/xcodebuild-screenshots.log
 
       - name: Prepare the screenshot branch
         id: prepare
@@ -179,6 +191,9 @@ jobs:
               "",
               screenshot_link("a11y-dark-paywall-renewal", "プロプランの更新・復元・ダーク"),
           ])
+          timing = Path("tmp/step-seconds.txt")
+          if timing.exists():
+              index.extend(["", f"所要時間（秒）: {', '.join(timing.read_text(encoding='utf-8').split())}"])
           (output / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
           PY
           STEP
@@ -240,6 +255,8 @@ jobs:
           ]
           failed_steps = [name for name, outcome in step_outcomes if outcome == "failure"]
           failed_step_text = ", ".join(failed_steps) if failed_steps else "unknown"
+          timing = Path("tmp/step-seconds.txt")
+          step_seconds = ", ".join(timing.read_text(encoding="utf-8").split()) if timing.exists() else "記録なし"
 
           error_pattern = re.compile(
               r"(?:error:|\*\* BUILD FAILED \*\*|Testing failed|Spec validation|❌|No available iPhone simulator|xcodegen.*(?:fail|invalid|unable|not found|missing|unknown))",
@@ -269,6 +286,7 @@ jobs:
               "",
               f"- Run: {run_url}",
               f"- Failed step: {failed_step_text}",
+              f"- 所要時間（秒）: {step_seconds}",
               "",
               "## Error lines",
               "",
