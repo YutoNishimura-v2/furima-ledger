@@ -256,6 +256,11 @@ final class ScreenshotTests: XCTestCase {
         let total = app.descendants(matching: .any)["year-profit"].firstMatch
         XCTAssertTrue(total.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(total.label, "年間の利益、プラス70,851円")
+        // The opening view before any scroll: the selected year and the link to the export section.
+        assertFullyVisible(yearPicker, in: app)
+        XCTAssertEqual(yearPicker.value as? String, "2026年")
+        assertFullyVisible(exportLink, in: app)
+        if let theme { capture("yearly-start", theme: theme, when: exportLink) }
         XCTAssertFalse(app.staticTexts["利益率"].exists)
 
         let picker = app.buttons["year-month-picker"]
@@ -271,7 +276,9 @@ final class ScreenshotTests: XCTestCase {
         // January is centered at 1/24 of the plot width; the y-axis labels sit on the trailing side.
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).tap()
         XCTAssertEqual(selected.label, "1月の利益、プラス6,853円")
+        // One cut holds the yen row, the bars and the month labels under them.
         assertFullyVisible(selected, in: app)
+        assertFullyVisible(chart, in: app)
         if let theme { capture("yearly-chart", theme: theme, when: chart) }
 
         reveal(exportLink, in: app, towardBottom: false, fullyVisible: true)
@@ -285,6 +292,8 @@ final class ScreenshotTests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 8), .completed)
         XCTAssertEqual(soldCSV.label, "2026年の売却済みCSVを書き出す（22件）")
+        // The destination cut: the button label states the year and the count.
+        if let theme { capture("yearly-export", theme: theme, when: soldCSV) }
     }
 
     @MainActor

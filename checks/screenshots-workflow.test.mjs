@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readScreenshotsWorkflow } from '../test/helpers/workflow-sources.mjs';
+import { readLineEndingState, readScreenshotsWorkflow } from '../test/helpers/workflow-sources.mjs';
 
 function parseBlockScalar(lines, startIndex, parentIndent) {
   let blockIndent = null;
@@ -137,7 +137,7 @@ function parseWorkflowSteps(yamlText) {
   return steps;
 }
 
-const { workflow, publishScript } = readScreenshotsWorkflow();
+const { workflow, publishScript, uiTests } = readScreenshotsWorkflow();
 const steps = parseWorkflowSteps(workflow);
 
 test('every run step before failure handling tees output under tmp/ci-logs/ with pipefail', () => {
@@ -215,7 +215,8 @@ test('success preparation adds the accessibility captures to the existing light 
   const script = prepareStep.run;
   const screens = Array.from(script.matchAll(/^    \("([a-z-]+)", "[^"]+"\),$/gmu), ([, screen]) => screen);
   assert.deepEqual(screens, [
-    'home', 'item-entry', 'mark-as-sold', 'inventory-aging', 'yearly-chart',
+    'home', 'item-entry', 'mark-as-sold', 'inventory-aging',
+    'yearly-start', 'yearly-chart', 'yearly-export',
     'paywall', 'paywall-offers', 'paywall-renewal',
   ]);
   assert.match(script, /screenshot_link\(f"light-\{screen\}"/u);
@@ -229,12 +230,42 @@ test('success preparation adds the accessibility captures to the existing light 
   assert.deepEqual(accessibilityCaptures, [
     'a11y-home', 'a11y-dark-home', 'a11y-mark-as-sold', 'a11y-dark-mark-as-sold',
     'a11y-inventory-aging', 'a11y-dark-inventory-aging',
+    'a11y-yearly-start', 'a11y-dark-yearly-start',
     'a11y-yearly-chart', 'a11y-dark-yearly-chart',
+    'a11y-yearly-export', 'a11y-dark-yearly-export',
     'a11y-paywall', 'a11y-dark-paywall', 'a11y-paywall-offers', 'a11y-dark-paywall-offers',
     'a11y-paywall-renewal', 'a11y-dark-paywall-renewal',
   ]);
   assert.match(script, /shutil\.copyfile\(matches\[0\], output \/ f"\{name\}\.png"\)/u);
   assert.match(script, /return f"!\[\{label\}\]\(\{name\}\.png\)"/u);
+});
+
+test('the yearly report is captured at opening, at the chart and at the export destination in every setting', () => {
+  const year = /private func verifyYear[\s\S]*?\n    \}\n/u.exec(uiTests)?.[0] ?? '';
+  const order = ['yearly-start', 'yearly-chart', 'yearly-export'].map((name) => year.indexOf(`capture("${name}", theme: theme`));
+  assert.ok(order.every((at) => at > 0) && order[0] < order[1] && order[1] < order[2], 'three yearly captures in order');
+  assert.match(year, /assertFullyVisible\(exportLink, in: app\)\s+if let theme \{ capture\("yearly-start"/u);
+  assert.match(year, /assertFullyVisible\(chart, in: app\)\s+if let theme \{ capture\("yearly-chart"/u);
+  assert.match(year, /soldCSV\.label, "2026年の売却済みCSVを書き出す（22件）"\)[^\n]*\n[^\n]*\n\s+if let theme \{ capture\("yearly-export"/u);
+  for (const theme of ['"light"', '"dark"', '"a11y"', '"a11y-dark"']) {
+    assert.ok(uiTests.includes(`verifyYear(theme: ${theme}`), `Missing yearly capture setting ${theme}`);
+  }
+});
+
+test('text sources are stored and checked out with LF, so one edit never rewrites a whole file', () => {
+  const { gitattributes, files } = readLineEndingState();
+  const rules = gitattributes.split(/\r?\n/u)
+    .map((line) => line.trim().split(/\s+/u))
+    .filter(([pattern]) => pattern && !pattern.startsWith('#'));
+  for (const extension of ['swift', 'yml', 'mjs', 'sh']) {
+    const forcesLf = rules.some(([pattern, ...attributes]) =>
+      (pattern === '*' || pattern === `*.${extension}`) && attributes.includes('eol=lf')
+      && (attributes.includes('text') || attributes.includes('text=auto')));
+    assert.ok(forcesLf, `.gitattributes must set text eol=lf for *.${extension}`);
+  }
+  for (const [path, text] of Object.entries(files)) {
+    assert.ok(!text.includes('\r'), `${path} must have LF line endings`);
+  }
 });
 
 test('branch push token and force-push logic exists once in the shared publish script', () => {
