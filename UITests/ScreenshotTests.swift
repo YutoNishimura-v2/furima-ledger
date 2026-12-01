@@ -522,12 +522,17 @@ final class ScreenshotTests: XCTestCase {
         )
     }
 
-    /// The part of the screen that shows content: below the navigation bar and above the keyboard.
+    /// The part of the screen that shows content: below the navigation bar (and any top preview
+    /// inset) and above the keyboard.
     @MainActor
     private func visibleViewport(of app: XCUIApplication) -> CGRect {
         let frame = app.frame
         let bar = app.navigationBars.firstMatch
-        let top = bar.exists ? max(frame.minY, bar.frame.maxY) : frame.minY
+        var top = bar.exists ? max(frame.minY, bar.frame.maxY) : frame.minY
+        let preview = app.descendants(matching: .any)["sale-profit-preview"].firstMatch
+        if preview.exists, !preview.frame.isEmpty {
+            top = max(top, preview.frame.maxY)
+        }
         let keyboard = app.keyboards.firstMatch
         let bottom = keyboard.exists ? min(frame.maxY, keyboard.frame.minY) : frame.maxY
         return CGRect(x: frame.minX, y: top, width: frame.width, height: max(bottom - top, 1))
@@ -632,10 +637,15 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(method.value as? String, "手入力")
         XCTAssertEqual(shipping.value as? String, "200")
         XCTAssertTrue(preview.label.contains("プラス1,460円"))
+        // At an accessibility size the method row sits above the shipping field and scrolls out of the
+        // tree when the field is revealed, so bring the method row fully into the viewport before
+        // opening its menu.
+        reveal(method, in: app, towardBottom: false, fullyVisible: true)
         tap(method)
         if repeatsManualChoice {
             tap(app.buttons["手入力"])
             XCTAssertEqual(shipping.value as? String, "200")
+            reveal(method, in: app, towardBottom: false, fullyVisible: true)
             tap(method)
         }
         let preset = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "ネコポス・")).firstMatch
@@ -662,8 +672,7 @@ final class ScreenshotTests: XCTestCase {
         let viewport = visibleViewport(of: app)
         func visible() -> Bool {
             guard element.exists && element.isHittable else { return false }
-            return !fullyVisible || (app.frame.contains(element.frame)
-                && element.frame.minY >= app.navigationBars.firstMatch.frame.maxY)
+            return !fullyVisible || (viewport.contains(element.frame))
         }
         for attempt in 0..<attempts {
             if visible() { return }

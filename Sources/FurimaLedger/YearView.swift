@@ -59,7 +59,9 @@ struct YearView: View {
                         Text(verbatim: "\($0)年").tag($0)
                     }
                 }
+                .accessibilityValue(Text(verbatim: "\(selectedYear)年"))
                 .accessibilityIdentifier("year-picker")
+                .accessibilityValue("\(selectedYear)年")
             } else {
                 LabeledContent("集計年", value: "\(selectedYear)年")
             }
